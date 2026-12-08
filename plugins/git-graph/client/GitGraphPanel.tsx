@@ -1,12 +1,22 @@
 import {
   type PluginWorkspacePanelProps,
   useRpc,
+  useSettings,
   useWorkspace,
 } from "@getpaseo/plugin/client";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { memo, useCallback, useMemo, useState } from "react";
 import { ActivityIndicator, FlatList, Pressable, Text, View } from "react-native";
-import { type Commit, DEFAULT_LIMIT, gitLogRpc } from "../shared/git";
+import {
+  type BranchSelection,
+  branchSettings,
+  type Commit,
+  DEFAULT_LIMIT,
+  DEFAULT_SELECTION,
+  gitBranchesRpc,
+  gitLogRpc,
+} from "../shared/git";
+import { BranchPicker, selectionLabel } from "./BranchPicker";
 import { type GraphRow, layoutGraph } from "./layout";
 
 const ROW_HEIGHT = 26;
@@ -341,6 +351,7 @@ function ToolbarButton({
   );
 }
 
+/** Older versions kept an all-branches toggle in the tab state; used until a selection is saved. */
 interface TabState {
   allBranches?: boolean;
 }
@@ -348,16 +359,54 @@ interface TabState {
 export function GitGraphPanel({ theme, layout, workspaceId, tab }: PluginWorkspacePanelProps) {
   const colors = theme.colors;
   const directory = useWorkspace(workspaceId, (workspace) => workspace.directory);
-  const saved = (tab.state ?? {}) as TabState;
-  const [allBranches, setAllBranches] = useState(saved.allBranches ?? true);
+  // Worktrees of one project share branches, so the selection is stored per project root.
+  const repoKey = useWorkspace(workspaceId, (workspace) => workspace.projectRootPath || workspace.directory);
+  const legacy = (tab.state ?? {}) as TabState;
   const [limit, setLimit] = useState(DEFAULT_LIMIT);
   const [selected, setSelected] = useState<string | null>(null);
+  const [pickerOpen, setPickerOpen] = useState(false);
   const readLog = useRpc(gitLogRpc);
+  const readBranches = useRpc(gitBranchesRpc);
+  const settings = useSettings(branchSettings);
+  // Show a change at once while it saves; drop it once the revision moves or the save fails.
+  const [optimistic, setOptimistic] = useState<{ revision: string; selection: BranchSelection } | null>(
+    null,
+  );
+
+  const fallbackSelection: BranchSelection =
+    legacy.allBranches === false ? { mode: "head", refs: [] } : DEFAULT_SELECTION;
+  const storedSelection =
+    settings.status === "ready" && repoKey ? settings.values.repos[repoKey] : undefined;
+  const selection: BranchSelection =
+    settings.status === "ready" && optimistic && optimistic.revision === settings.revision
+      ? optimistic.selection
+      : (storedSelection ?? fallbackSelection);
+  const settingsSettled = settings.status !== "loading";
+
+  const changeSelection = useCallback(
+    (next: BranchSelection) => {
+      if (settings.status !== "ready" || !repoKey) return;
+      const values = { ...settings.values, repos: { ...settings.values.repos, [repoKey]: next } };
+      setOptimistic({ revision: settings.revision, selection: next });
+      setSelected(null);
+      void settings.save(values, settings.revision).then((ok) => {
+        if (!ok) setOptimistic(null);
+      });
+    },
+    [settings, repoKey],
+  );
+
+  const branchesQuery = useQuery({
+    queryKey: ["git-graph-branches", directory],
+    queryFn: () => readBranches({ directory: directory! }),
+    enabled: Boolean(directory) && pickerOpen,
+    refetchOnWindowFocus: true,
+  });
 
   const query = useQuery({
-    queryKey: ["git-graph", directory, limit, allBranches],
-    queryFn: () => readLog({ directory: directory!, limit, allBranches }),
-    enabled: Boolean(directory),
+    queryKey: ["git-graph", directory, limit, selection],
+    queryFn: () => readLog({ directory: directory!, limit, selection }),
+    enabled: Boolean(directory) && settingsSettled,
     refetchInterval: REFRESH_MS,
     refetchOnWindowFocus: true,
     placeholderData: keepPreviousData,
@@ -368,12 +417,7 @@ export function GitGraphPanel({ theme, layout, workspaceId, tab }: PluginWorkspa
   const lanes = Math.min(graph.maxWidth, layout.compact ? 6 : 16);
   const now = query.dataUpdatedAt || Date.now();
 
-  const toggleBranches = useCallback(() => {
-    setAllBranches((value) => {
-      tab.setState({ allBranches: !value });
-      return !value;
-    });
-  }, [tab]);
+  const togglePicker = useCallback(() => setPickerOpen((open) => !open), []);
   const onSelect = useCallback(
     (hash: string) => setSelected((current) => (current === hash ? null : hash)),
     [],
@@ -387,7 +431,7 @@ export function GitGraphPanel({ theme, layout, workspaceId, tab }: PluginWorkspa
 
   let body;
   if (!directory) body = message("ワークスペースのディレクトリが見つかりません。");
-  else if (query.isPending) body = <ActivityIndicator style={{ padding: 24 }} color={colors.accent} />;
+  else if (!settingsSettled || query.isPending) body = <ActivityIndicator style={{ padding: 24 }} color={colors.accent} />;
   else if (query.isError) body = message(`読み込みに失敗しました: ${String(query.error)}`);
   else if (query.data && !query.data.ok) body = message(query.data.error);
   else if (data && data.commits.length === 0) body = message("まだコミットがありません。");
@@ -448,13 +492,50 @@ export function GitGraphPanel({ theme, layout, workspaceId, tab }: PluginWorkspa
           <ActivityIndicator size="small" color={colors.foregroundMuted} />
         ) : null}
         <ToolbarButton
-          label={allBranches ? "全ブランチ" : "HEAD のみ"}
-          active={allBranches}
+          label={`${selectionLabel(selection)} ${pickerOpen ? "▴" : "▾"}`}
+          active={pickerOpen}
           colors={colors}
-          onPress={toggleBranches}
+          onPress={togglePicker}
         />
         <ToolbarButton label="更新" colors={colors} onPress={() => void query.refetch()} />
       </View>
+      {pickerOpen ? (
+        <BranchPicker
+          selection={selection}
+          branches={branchesQuery.data?.ok ? branchesQuery.data.branches : null}
+          loading={branchesQuery.isFetching}
+          error={
+            branchesQuery.data && !branchesQuery.data.ok
+              ? branchesQuery.data.error
+              : branchesQuery.isError
+                ? String(branchesQuery.error)
+                : settings.status === "error" || settings.status === "invalid"
+                  ? `設定を読み込めません: ${settings.error}`
+                  : settings.saveError
+          }
+          colors={colors}
+          compact={layout.compact}
+          onChange={changeSelection}
+        />
+      ) : null}
+      {data && (data.fellBackToHead || data.missingRefs.length > 0) ? (
+        <Text
+          style={{
+            paddingHorizontal: layout.compact ? 10 : 14,
+            paddingVertical: 6,
+            color: colors.statusWarning,
+            fontSize: 12,
+            borderBottomWidth: 1,
+            borderBottomColor: colors.border,
+          }}
+        >
+          {data.fellBackToHead
+            ? "選択したブランチが見つからないため HEAD を表示しています。"
+            : `見つからないブランチを除外しました: ${data.missingRefs
+                .map((ref) => ref.replace(/^refs\/(heads|remotes)\//, ""))
+                .join(", ")}`}
+        </Text>
+      ) : null}
       {body}
     </View>
   );
