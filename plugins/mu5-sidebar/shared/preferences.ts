@@ -1,0 +1,19 @@
+import { defineSettings } from "@getpaseo/plugin";
+import { z } from "zod";
+
+/** Per-device layout state. Keys are cross-host ref keys. */
+export const layoutPreferences = defineSettings({
+  id: "layout",
+  scope: "device",
+  version: 1,
+  schema: z.object({
+    /** Collapsed project keys. */
+    collapsed: z.array(z.string()).default([]),
+    /** Manual project order. Projects not listed go last. */
+    projectOrder: z.array(z.string()).default([]),
+    /** Manual workspace order per group (project key, or PINNED_GROUP). Unlisted go first. */
+    workspaceOrder: z.record(z.string(), z.array(z.string())).default({}),
+  }),
+});
+
+export const PINNED_GROUP = "__pinned__";

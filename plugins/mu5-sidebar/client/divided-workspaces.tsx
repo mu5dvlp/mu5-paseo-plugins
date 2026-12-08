@@ -1,0 +1,465 @@
+import { createContext, useCallback, useContext, useMemo, useState } from "react";
+import { Platform, Pressable, ScrollView, Text, View, type GestureResponderHandlers } from "react-native";
+import {
+  useProject,
+  useProjects,
+  useSettings,
+  useWorkspace,
+  useWorkspaces,
+  type PluginSidebarViewProps,
+  type ProjectRef,
+  type WorkspaceRef,
+} from "@getpaseo/plugin/client";
+import { Icon } from "@getpaseo/plugin/client/ui";
+import type { PluginWorkspaceSnapshot } from "@getpaseo/plugin";
+import { layoutPreferences, PINNED_GROUP } from "../shared/preferences";
+import { ProjectIcon } from "./project-icon";
+import { StatusIndicator } from "./status-indicator";
+import { openAppRoute, projectSettingsRoute } from "./web";
+import { WorkspaceMenu } from "./workspace-menu";
+import { applyOrder, mergeOrder, Reorderable, type DragHandle } from "./reorderable";
+
+/** Indent of workspace rows relative to their project heading. */
+const WORKSPACE_INDENT = 28;
+const ROW_PADDING = 12;
+const GRIP_WIDTH = 14;
+
+type ViewProps = PluginSidebarViewProps;
+
+/** react-native-web style keys that the native style types do not declare. */
+const WEB_GRIP_STYLE = (Platform.OS === "web" ? { cursor: "grab", userSelect: "none", touchAction: "none" } : {}) as object;
+
+interface Prefs {
+  collapsed: readonly string[];
+  projectOrder: readonly string[];
+  workspaceOrder: Readonly<Record<string, readonly string[]>>;
+}
+
+interface PrefsApi {
+  prefs: Prefs;
+  toggleCollapsed(key: string): void;
+  saveProjectOrder(keys: string[]): void;
+  saveWorkspaceOrder(group: string, keys: string[]): void;
+  setDragging(dragging: boolean): void;
+  openMenu(reference: WorkspaceRef): void;
+}
+
+const EMPTY_PREFS: Prefs = { collapsed: [], projectOrder: [], workspaceOrder: {} };
+const PrefsContext = createContext<PrefsApi | null>(null);
+
+function usePrefs(): PrefsApi {
+  const api = useContext(PrefsContext);
+  if (!api) throw new Error("PrefsContext missing");
+  return api;
+}
+
+function visible(item: PluginWorkspaceSnapshot): boolean {
+  return !item.background && !item.archivingAt;
+}
+
+function sortWorkspaces(a: PluginWorkspaceSnapshot, b: PluginWorkspaceSnapshot): number {
+  // Most recently prompted first, then by name. Used for workspaces without a manual position.
+  const ta = a.lastPromptAt ?? a.createdAt ?? "";
+  const tb = b.lastPromptAt ?? b.createdAt ?? "";
+  if (ta !== tb) return ta < tb ? 1 : -1;
+  return (a.title ?? a.name).localeCompare(b.title ?? b.name);
+}
+
+/** Drag grip. Shown on hover (desktop) or always (touch layouts), and while dragging. */
+function Grip({
+  handlers,
+  shown,
+  view,
+  left,
+  label,
+}: {
+  handlers: GestureResponderHandlers;
+  shown: boolean;
+  view: ViewProps;
+  left: number;
+  label: string;
+}) {
+  return (
+    <View
+      {...handlers}
+      accessibilityLabel={label}
+      accessibilityHint="Drag to reorder"
+      style={{
+        position: "absolute",
+        left,
+        top: 0,
+        bottom: 0,
+        width: GRIP_WIDTH,
+        alignItems: "center",
+        justifyContent: "center",
+        opacity: shown ? 1 : 0,
+        zIndex: 2,
+        ...WEB_GRIP_STYLE,
+      }}
+    >
+      <Icon name="GripVertical" size={12} color={view.theme.colors.foregroundMuted} />
+    </View>
+  );
+}
+
+function WorkspaceRow({
+  reference,
+  view,
+  indent,
+  handle,
+}: {
+  reference: WorkspaceRef;
+  view: ViewProps;
+  indent: number;
+  handle: DragHandle;
+}) {
+  const workspace = useWorkspace(reference);
+  const { openMenu } = usePrefs();
+  const [hovered, setHovered] = useState(false);
+  const onMenu = useCallback(() => openMenu(reference), [openMenu, reference]);
+  // Right-click on web/desktop. react-native-web forwards onContextMenu; native types omit it.
+  const contextMenu = useMemo(
+    () =>
+      (Platform.OS === "web"
+        ? {
+            onContextMenu: (event: { preventDefault(): void }) => {
+              event.preventDefault();
+              onMenu();
+            },
+          }
+        : {}) as object,
+    [onMenu],
+  );
+  const open = useCallback(() => view.navigation.openWorkspace(reference), [view.navigation, reference]);
+  const active = view.active.workspace?.key === reference.key;
+  const styles = useMemo(
+    () => ({
+      row: {
+        minHeight: 28,
+        paddingLeft: ROW_PADDING + indent,
+        paddingRight: ROW_PADDING,
+        paddingVertical: 4,
+        flexDirection: "row" as const,
+        alignItems: "center" as const,
+        gap: 8,
+        borderRadius: 6,
+        marginHorizontal: 4,
+        backgroundColor: active || handle.dragging ? view.theme.colors.surface2 : undefined,
+      },
+      body: { flex: 1, minWidth: 0 },
+      title: { color: view.theme.colors.foreground, fontSize: 12, lineHeight: 16 },
+      detail: { color: view.theme.colors.foregroundMuted, fontSize: 11, lineHeight: 14 },
+    }),
+    [view.theme, indent, active, handle.dragging],
+  );
+  if (!workspace) return null;
+  const title = workspace.title ?? workspace.name;
+  const detail =
+    workspace.indicatorLabel && workspace.indicator !== "done"
+      ? workspace.indicatorLabel
+      : workspace.branch && workspace.branch !== title
+        ? workspace.branch
+        : null;
+  return (
+    <View onPointerEnter={() => setHovered(true)} onPointerLeave={() => setHovered(false)}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`Open ${title}`}
+        accessibilityState={{ selected: active }}
+        onPress={open}
+        onLongPress={onMenu}
+        {...contextMenu}
+        style={styles.row}
+      >
+        <StatusIndicator indicator={workspace.indicator} theme={view.theme} />
+        <View style={styles.body}>
+          <Text numberOfLines={1} style={styles.title}>
+            {title}
+          </Text>
+          {detail ? (
+            <Text numberOfLines={1} style={styles.detail}>
+              {detail}
+            </Text>
+          ) : null}
+        </View>
+        {workspace.diffStat && (workspace.diffStat.additions || workspace.diffStat.deletions) ? (
+          <Text style={styles.detail}>
+            <Text style={{ color: view.theme.colors.statusSuccess }}>+{workspace.diffStat.additions}</Text>{" "}
+            <Text style={{ color: view.theme.colors.statusDanger }}>-{workspace.diffStat.deletions}</Text>
+          </Text>
+        ) : null}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Actions for ${title}`}
+          onPress={onMenu}
+          hitSlop={6}
+          style={{ paddingHorizontal: 2 }}
+        >
+          <Icon name="Ellipsis" size={14} color={view.theme.colors.foregroundMuted} />
+        </Pressable>
+      </Pressable>
+      <Grip
+        handlers={handle.handlers}
+        shown={hovered || handle.dragging || view.layout.compact}
+        view={view}
+        left={Math.max(4, ROW_PADDING + indent - GRIP_WIDTH - 2)}
+        label={`Reorder ${title}`}
+      />
+    </View>
+  );
+}
+
+/** Workspaces of one group (a project, or pinned), in manual order. */
+function WorkspaceList({
+  group,
+  workspaces,
+  view,
+  indent,
+}: {
+  group: string;
+  workspaces: readonly WorkspaceRef[];
+  view: ViewProps;
+  indent: number;
+}) {
+  const { prefs, saveWorkspaceOrder, setDragging } = usePrefs();
+  const saved = prefs.workspaceOrder[group] ?? [];
+  const ordered = useMemo(() => applyOrder(workspaces, saved, true), [workspaces, saved]);
+  const onReorder = useCallback((keys: string[]) => saveWorkspaceOrder(group, keys), [saveWorkspaceOrder, group]);
+  return (
+    <Reorderable
+      items={ordered}
+      onReorder={onReorder}
+      onDragChange={setDragging}
+      renderItem={(reference, _index, handle) => (
+        <WorkspaceRow reference={reference} view={view} indent={indent} handle={handle} />
+      )}
+    />
+  );
+}
+
+function Divider({ view }: { view: ViewProps }) {
+  return (
+    <View
+      style={{
+        height: 1,
+        backgroundColor: view.theme.colors.border,
+        marginHorizontal: ROW_PADDING,
+        marginVertical: 6,
+      }}
+    />
+  );
+}
+
+function ProjectSection({
+  reference,
+  view,
+  first,
+  handle,
+}: {
+  reference: ProjectRef;
+  view: ViewProps;
+  first: boolean;
+  handle: DragHandle;
+}) {
+  const { prefs, toggleCollapsed } = usePrefs();
+  const collapsed = prefs.collapsed.includes(reference.key);
+  const [hovered, setHovered] = useState(false);
+  const project = useProject(reference);
+  const workspaces = useWorkspaces({
+    where: (item) => item.project.key === reference.key && !item.pinnedAt && visible(item),
+    orderBy: sortWorkspaces,
+  });
+  const onToggle = useCallback(() => toggleCollapsed(reference.key), [toggleCollapsed, reference.key]);
+  const onNew = useCallback(() => view.navigation.openProject(reference), [view.navigation, reference]);
+  const onSettings = useCallback(() => {
+    void openAppRoute(projectSettingsRoute(reference.hostId, reference.id));
+    view.dismiss();
+  }, [reference, view]);
+  const styles = useMemo(
+    () => ({
+      heading: {
+        minHeight: 28,
+        paddingHorizontal: ROW_PADDING,
+        flexDirection: "row" as const,
+        alignItems: "center" as const,
+        gap: 6,
+        borderRadius: 6,
+        marginHorizontal: 4,
+        backgroundColor: handle.dragging ? view.theme.colors.surface2 : undefined,
+      },
+      chevron: { color: view.theme.colors.foregroundMuted, fontSize: 10, width: 10 },
+      name: {
+        flex: 1,
+        color: view.theme.colors.foreground,
+        fontSize: 12,
+        fontWeight: "600" as const,
+      },
+      count: { color: view.theme.colors.foregroundMuted, fontSize: 11 },
+      plus: { color: view.theme.colors.foregroundMuted, fontSize: 16, paddingHorizontal: 4 },
+    }),
+    [view.theme, handle.dragging],
+  );
+  if (!project) return null;
+  return (
+    <View style={{ backgroundColor: handle.dragging ? view.theme.colors.surface1 : undefined }}>
+      {first ? null : <Divider view={view} />}
+      <View
+        onPointerEnter={() => setHovered(true)}
+        onPointerLeave={() => setHovered(false)}
+        style={styles.heading}
+      >
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`${collapsed ? "Expand" : "Collapse"} ${project.displayName}`}
+          onPress={onToggle}
+          style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 6, minHeight: 28 }}
+        >
+          <Text style={styles.chevron}>{collapsed ? "▸" : "▾"}</Text>
+          <ProjectIcon project={project} theme={view.theme} />
+          <Text numberOfLines={1} style={styles.name}>
+            {project.displayName}
+          </Text>
+          {collapsed && workspaces.length ? <Text style={styles.count}>{workspaces.length}</Text> : null}
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Settings for ${project.displayName}`}
+          onPress={onSettings}
+          hitSlop={6}
+          style={{ paddingHorizontal: 2 }}
+        >
+          <Icon name="Settings" size={13} color={view.theme.colors.foregroundMuted} />
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`New workspace in ${project.displayName}`}
+          onPress={onNew}
+          hitSlop={6}
+        >
+          <Text style={styles.plus}>+</Text>
+        </Pressable>
+        <Grip
+          handlers={handle.handlers}
+          shown={hovered || handle.dragging || view.layout.compact}
+          view={view}
+          left={-2}
+          label={`Reorder ${project.displayName}`}
+        />
+      </View>
+      {collapsed || handle.dragging ? null : (
+        <WorkspaceList group={reference.key} workspaces={workspaces} view={view} indent={WORKSPACE_INDENT} />
+      )}
+    </View>
+  );
+}
+
+export function DividedWorkspaces(view: ViewProps) {
+  const settings = useSettings(layoutPreferences);
+  const [dragging, setDragging] = useState(false);
+  const [menuFor, setMenuFor] = useState<WorkspaceRef | null>(null);
+  const closeMenu = useCallback(() => setMenuFor(null), []);
+
+  const projects = useProjects({ orderBy: "displayName" });
+  const pinned = useWorkspaces({
+    where: (item) => !!item.pinnedAt && visible(item),
+    orderBy: "pinnedAt",
+  });
+  // Show a change immediately while it saves; drop it once the revision moves or the save fails.
+  const [optimistic, setOptimistic] = useState<{ revision: string; prefs: Prefs } | null>(null);
+  const ready = settings.status === "ready";
+  const prefs: Prefs = !ready
+    ? EMPTY_PREFS
+    : optimistic && optimistic.revision === settings.revision
+      ? optimistic.prefs
+      : settings.values;
+
+  const save = useCallback(
+    (change: (current: Prefs) => Partial<Prefs>) => {
+      if (settings.status !== "ready") return;
+      const current = settings.values;
+      const next = { ...current, ...change(prefs) } as typeof current;
+      setOptimistic({ revision: settings.revision, prefs: next });
+      void settings.save(next, settings.revision).then((ok) => {
+        if (!ok) setOptimistic(null);
+      });
+    },
+    [settings, prefs],
+  );
+
+  const api = useMemo<PrefsApi>(
+    () => ({
+      prefs,
+      setDragging,
+      openMenu: setMenuFor,
+      toggleCollapsed: (key) =>
+        save((c) => ({
+          collapsed: c.collapsed.includes(key) ? c.collapsed.filter((k) => k !== key) : [...c.collapsed, key],
+        })),
+      saveProjectOrder: (keys) => save((c) => ({ projectOrder: mergeOrder(keys, c.projectOrder) })),
+      saveWorkspaceOrder: (group, keys) =>
+        save((c) => ({
+          workspaceOrder: { ...c.workspaceOrder, [group]: mergeOrder(keys, c.workspaceOrder[group] ?? []) },
+        })),
+    }),
+    [prefs, save],
+  );
+
+  const orderedProjects = useMemo(
+    () => applyOrder(projects, prefs.projectOrder, false),
+    [projects, prefs.projectOrder],
+  );
+
+  const heading = useMemo(
+    () => ({
+      color: view.theme.colors.foregroundMuted,
+      fontSize: 11,
+      paddingHorizontal: ROW_PADDING,
+      paddingTop: 8,
+      paddingBottom: 4,
+    }),
+    [view.theme],
+  );
+
+  return (
+    <PrefsContext.Provider value={api}>
+      <ScrollView scrollEnabled={!dragging} contentContainerStyle={{ paddingBottom: 12 }}>
+        <Text
+          accessibilityRole="header"
+          style={{
+            color: view.theme.colors.foregroundMuted,
+            fontSize: 11,
+            fontWeight: "600",
+            paddingHorizontal: ROW_PADDING + 4,
+            paddingTop: 8,
+            paddingBottom: 4,
+          }}
+        >
+          ワークスペース
+        </Text>
+        {pinned.length ? (
+          <View>
+            <Text accessibilityRole="header" style={heading}>
+              Pinned
+            </Text>
+            <WorkspaceList group={PINNED_GROUP} workspaces={pinned} view={view} indent={GRIP_WIDTH} />
+          </View>
+        ) : null}
+        <Reorderable
+          items={orderedProjects}
+          onReorder={api.saveProjectOrder}
+          onDragChange={setDragging}
+          renderItem={(reference, index, handle) => (
+            <ProjectSection
+              reference={reference}
+              view={view}
+              first={index === 0 && pinned.length === 0}
+              handle={handle}
+            />
+          )}
+        />
+        {settings.saveError ? <Text style={heading}>{settings.saveError}</Text> : null}
+      </ScrollView>
+      <WorkspaceMenu reference={menuFor} theme={view.theme} onClose={closeMenu} />
+    </PrefsContext.Provider>
+  );
+}

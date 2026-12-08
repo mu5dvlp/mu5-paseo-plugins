@@ -1,0 +1,8 @@
+{
+  "id": "paseo-git-graph",
+  "name": "Git Graph",
+  "media": [],
+  "requirements": {
+    "paseo": ">=0.19.2"
+  }
+}

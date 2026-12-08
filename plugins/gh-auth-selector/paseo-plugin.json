@@ -1,0 +1,8 @@
+{
+  "id": "paseo-gh-auth-selector",
+  "name": "GH Auth Selector",
+  "media": [],
+  "requirements": {
+    "paseo": ">=0.18.1"
+  }
+}

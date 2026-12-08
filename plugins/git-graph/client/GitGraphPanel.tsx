@@ -1,0 +1,461 @@
+import {
+  type PluginWorkspacePanelProps,
+  useRpc,
+  useWorkspace,
+} from "@getpaseo/plugin/client";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { memo, useCallback, useMemo, useState } from "react";
+import { ActivityIndicator, FlatList, Pressable, Text, View } from "react-native";
+import { type Commit, DEFAULT_LIMIT, gitLogRpc } from "../shared/git";
+import { type GraphRow, layoutGraph } from "./layout";
+
+const ROW_HEIGHT = 26;
+const LANE_WIDTH = 14;
+const LINE = 2;
+const DOT = 8;
+const REFRESH_MS = 10_000;
+
+type Colors = PluginWorkspacePanelProps["theme"]["colors"];
+
+function laneColor(colors: Colors, lane: number): string {
+  const palette = [
+    colors.accent,
+    colors.statusSuccess,
+    colors.statusWarning,
+    colors.statusDanger,
+    colors.foregroundMuted,
+  ];
+  return palette[lane % palette.length]!;
+}
+
+type RefKind = "head" | "branch" | "remote" | "tag";
+interface RefLabel {
+  name: string;
+  kind: RefKind;
+}
+
+function classifyRefs(refs: string[], remotes: string[]): RefLabel[] {
+  const labels: RefLabel[] = [];
+  for (const ref of refs) {
+    if (ref.startsWith("HEAD -> ")) labels.push({ name: ref.slice(8), kind: "head" });
+    else if (ref === "HEAD") labels.push({ name: "HEAD", kind: "head" });
+    else if (ref.startsWith("tag: ")) labels.push({ name: ref.slice(5), kind: "tag" });
+    else if (ref.endsWith("/HEAD")) continue;
+    else if (remotes.some((remote) => ref.startsWith(`${remote}/`)))
+      labels.push({ name: ref, kind: "remote" });
+    else labels.push({ name: ref, kind: "branch" });
+  }
+  return labels;
+}
+
+function relativeTime(timestamp: number, now: number): string {
+  const seconds = Math.max(0, Math.floor(now / 1000 - timestamp));
+  if (seconds < 60) return "たった今";
+  if (seconds < 3600) return `${Math.floor(seconds / 60)}分前`;
+  if (seconds < 86400) return `${Math.floor(seconds / 3600)}時間前`;
+  if (seconds < 86400 * 30) return `${Math.floor(seconds / 86400)}日前`;
+  return formatDate(timestamp);
+}
+
+function formatDate(timestamp: number): string {
+  const date = new Date(timestamp * 1000);
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(
+    date.getHours(),
+  )}:${pad(date.getMinutes())}`;
+}
+
+const GraphCell = memo(function GraphCell({
+  row,
+  lanes,
+  colors,
+  isHead,
+}: {
+  row: GraphRow;
+  lanes: number;
+  colors: Colors;
+  isHead: boolean;
+}) {
+  const center = (lane: number) => lane * LANE_WIDTH + LANE_WIDTH / 2;
+  const half = ROW_HEIGHT / 2;
+  const visible = (lane: number) => lane < lanes;
+  const dotColor = laneColor(colors, row.column);
+  return (
+    <View style={{ width: lanes * LANE_WIDTH, height: ROW_HEIGHT, overflow: "hidden" }}>
+      {row.top.filter(visible).map((lane) => (
+        <View
+          key={`t${lane}`}
+          style={{
+            position: "absolute",
+            left: center(lane) - LINE / 2,
+            top: 0,
+            width: LINE,
+            height: half + LINE / 2,
+            backgroundColor: laneColor(colors, lane),
+          }}
+        />
+      ))}
+      {row.bottom.filter(visible).map((lane) => (
+        <View
+          key={`b${lane}`}
+          style={{
+            position: "absolute",
+            left: center(lane) - LINE / 2,
+            top: half - LINE / 2,
+            width: LINE,
+            height: half + LINE / 2,
+            backgroundColor: laneColor(colors, lane),
+          }}
+        />
+      ))}
+      {row.links.map((link, index) => {
+        const from = Math.min(link.from, link.to);
+        const to = Math.max(link.from, link.to);
+        return (
+          <View
+            key={`l${index}`}
+            style={{
+              position: "absolute",
+              left: center(from),
+              top: half - LINE / 2,
+              width: (to - from) * LANE_WIDTH,
+              height: LINE,
+              backgroundColor: laneColor(colors, link.lane),
+            }}
+          />
+        );
+      })}
+      {visible(row.column) ? (
+        <View
+          style={{
+            position: "absolute",
+            left: center(row.column) - DOT / 2 - (isHead ? 1 : 0),
+            top: half - DOT / 2 - (isHead ? 1 : 0),
+            width: DOT + (isHead ? 2 : 0),
+            height: DOT + (isHead ? 2 : 0),
+            borderRadius: DOT,
+            backgroundColor: isHead ? colors.surface0 : dotColor,
+            borderWidth: isHead ? 2 : 0,
+            borderColor: dotColor,
+          }}
+        />
+      ) : null}
+    </View>
+  );
+});
+
+function RefPill({ label, colors }: { label: RefLabel; colors: Colors }) {
+  const tone: Record<RefKind, { bg: string; fg: string; border: string }> = {
+    head: { bg: colors.accent, fg: colors.accentForeground, border: colors.accent },
+    branch: { bg: colors.surface2, fg: colors.foreground, border: colors.border },
+    remote: { bg: colors.surface1, fg: colors.foregroundMuted, border: colors.border },
+    tag: { bg: colors.surface1, fg: colors.statusWarning, border: colors.statusWarning },
+  };
+  const style = tone[label.kind];
+  return (
+    <View
+      style={{
+        paddingHorizontal: 5,
+        paddingVertical: 1,
+        borderRadius: 4,
+        borderWidth: 1,
+        borderColor: style.border,
+        backgroundColor: style.bg,
+        marginRight: 4,
+        flexShrink: 0,
+      }}
+    >
+      <Text numberOfLines={1} style={{ color: style.fg, fontSize: 11 }}>
+        {label.kind === "tag" ? `🏷 ${label.name}` : label.name}
+      </Text>
+    </View>
+  );
+}
+
+interface RowProps {
+  row: GraphRow;
+  lanes: number;
+  colors: Colors;
+  compact: boolean;
+  isHead: boolean;
+  remotes: string[];
+  selected: boolean;
+  now: number;
+  onSelect: (hash: string) => void;
+}
+
+const CommitRow = memo(function CommitRow({
+  row,
+  lanes,
+  colors,
+  compact,
+  isHead,
+  remotes,
+  selected,
+  now,
+  onSelect,
+}: RowProps) {
+  const { commit } = row;
+  const labels = classifyRefs(commit.refs, remotes);
+  return (
+    <View>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`コミット ${commit.hash.slice(0, 7)} ${commit.subject}`}
+        onPress={() => onSelect(commit.hash)}
+        style={({ hovered, pressed }: { hovered?: boolean; pressed: boolean }) => ({
+          flexDirection: "row",
+          alignItems: "center",
+          height: ROW_HEIGHT,
+          paddingHorizontal: 8,
+          backgroundColor: selected
+            ? colors.surface2
+            : pressed || hovered
+              ? colors.surface1
+              : "transparent",
+        })}
+      >
+        <GraphCell row={row} lanes={lanes} colors={colors} isHead={isHead} />
+        <View style={{ flex: 1, flexDirection: "row", alignItems: "center", marginLeft: 6 }}>
+          {labels.map((label) => (
+            <RefPill key={label.name} label={label} colors={colors} />
+          ))}
+          <Text
+            numberOfLines={1}
+            style={{ flex: 1, color: colors.foreground, fontSize: 13, fontWeight: isHead ? "600" : "400" }}
+          >
+            {commit.subject}
+          </Text>
+        </View>
+        {compact ? null : (
+          <Text
+            numberOfLines={1}
+            style={{ width: 120, marginLeft: 8, color: colors.foregroundMuted, fontSize: 12 }}
+          >
+            {commit.author}
+          </Text>
+        )}
+        <Text
+          numberOfLines={1}
+          style={{
+            width: compact ? 56 : 84,
+            marginLeft: 8,
+            color: colors.foregroundMuted,
+            fontSize: 12,
+            textAlign: "right",
+          }}
+        >
+          {relativeTime(commit.timestamp, now)}
+        </Text>
+        {compact ? null : (
+          <Text
+            style={{
+              width: 64,
+              marginLeft: 8,
+              color: colors.foregroundMuted,
+              fontSize: 12,
+              fontFamily: "monospace",
+              textAlign: "right",
+            }}
+          >
+            {commit.hash.slice(0, 7)}
+          </Text>
+        )}
+      </Pressable>
+      {selected ? <CommitDetail commit={commit} colors={colors} /> : null}
+    </View>
+  );
+});
+
+function CommitDetail({ commit, colors }: { commit: Commit; colors: Colors }) {
+  const line = (label: string, value: string, mono = false) => (
+    <View style={{ flexDirection: "row", marginBottom: 2 }}>
+      <Text style={{ width: 72, color: colors.foregroundMuted, fontSize: 12 }}>{label}</Text>
+      <Text
+        selectable
+        style={{
+          flex: 1,
+          color: colors.foreground,
+          fontSize: 12,
+          fontFamily: mono ? "monospace" : undefined,
+        }}
+      >
+        {value}
+      </Text>
+    </View>
+  );
+  return (
+    <View
+      style={{
+        marginHorizontal: 8,
+        marginBottom: 6,
+        padding: 10,
+        borderRadius: 6,
+        borderWidth: 1,
+        borderColor: colors.border,
+        backgroundColor: colors.surface1,
+      }}
+    >
+      <Text selectable style={{ color: colors.foreground, fontSize: 13, marginBottom: 6 }}>
+        {commit.subject}
+      </Text>
+      {line("コミット", commit.hash, true)}
+      {line("作成者", commit.email ? `${commit.author} <${commit.email}>` : commit.author)}
+      {line("日時", formatDate(commit.timestamp))}
+      {line("親", commit.parents.map((parent) => parent.slice(0, 7)).join(", ") || "(なし)", true)}
+      {commit.refs.length > 0 ? line("参照", commit.refs.join(", ")) : null}
+    </View>
+  );
+}
+
+function ToolbarButton({
+  label,
+  active,
+  colors,
+  onPress,
+}: {
+  label: string;
+  active?: boolean;
+  colors: Colors;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={onPress}
+      style={({ pressed }) => ({
+        paddingHorizontal: 10,
+        paddingVertical: 4,
+        borderRadius: 6,
+        borderWidth: 1,
+        borderColor: active ? colors.accent : colors.border,
+        backgroundColor: active ? colors.accent : pressed ? colors.surface2 : colors.surface1,
+        marginLeft: 6,
+      })}
+    >
+      <Text style={{ color: active ? colors.accentForeground : colors.foreground, fontSize: 12 }}>
+        {label}
+      </Text>
+    </Pressable>
+  );
+}
+
+interface TabState {
+  allBranches?: boolean;
+}
+
+export function GitGraphPanel({ theme, layout, workspaceId, tab }: PluginWorkspacePanelProps) {
+  const colors = theme.colors;
+  const directory = useWorkspace(workspaceId, (workspace) => workspace.directory);
+  const saved = (tab.state ?? {}) as TabState;
+  const [allBranches, setAllBranches] = useState(saved.allBranches ?? true);
+  const [limit, setLimit] = useState(DEFAULT_LIMIT);
+  const [selected, setSelected] = useState<string | null>(null);
+  const readLog = useRpc(gitLogRpc);
+
+  const query = useQuery({
+    queryKey: ["git-graph", directory, limit, allBranches],
+    queryFn: () => readLog({ directory: directory!, limit, allBranches }),
+    enabled: Boolean(directory),
+    refetchInterval: REFRESH_MS,
+    refetchOnWindowFocus: true,
+    placeholderData: keepPreviousData,
+  });
+
+  const data = query.data?.ok ? query.data : null;
+  const graph = useMemo(() => layoutGraph(data?.commits ?? []), [data?.commits]);
+  const lanes = Math.min(graph.maxWidth, layout.compact ? 6 : 16);
+  const now = query.dataUpdatedAt || Date.now();
+
+  const toggleBranches = useCallback(() => {
+    setAllBranches((value) => {
+      tab.setState({ allBranches: !value });
+      return !value;
+    });
+  }, [tab]);
+  const onSelect = useCallback(
+    (hash: string) => setSelected((current) => (current === hash ? null : hash)),
+    [],
+  );
+
+  const message = (text: string) => (
+    <View style={{ padding: 24 }}>
+      <Text style={{ color: colors.foregroundMuted }}>{text}</Text>
+    </View>
+  );
+
+  let body;
+  if (!directory) body = message("ワークスペースのディレクトリが見つかりません。");
+  else if (query.isPending) body = <ActivityIndicator style={{ padding: 24 }} color={colors.accent} />;
+  else if (query.isError) body = message(`読み込みに失敗しました: ${String(query.error)}`);
+  else if (query.data && !query.data.ok) body = message(query.data.error);
+  else if (data && data.commits.length === 0) body = message("まだコミットがありません。");
+  else
+    body = (
+      <FlatList
+        data={graph.rows}
+        keyExtractor={(row) => row.commit.hash}
+        extraData={`${selected}|${lanes}|${now}`}
+        initialNumToRender={40}
+        windowSize={11}
+        renderItem={({ item }) => (
+          <CommitRow
+            row={item}
+            lanes={lanes}
+            colors={colors}
+            compact={layout.compact}
+            isHead={item.commit.hash === data?.head}
+            remotes={data?.remotes ?? []}
+            selected={item.commit.hash === selected}
+            now={now}
+            onSelect={onSelect}
+          />
+        )}
+        ListFooterComponent={
+          data?.hasMore ? (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setLimit((value) => Math.min(value * 2, 5000))}
+              style={{ padding: 12, alignItems: "center" }}
+            >
+              <Text style={{ color: colors.accent }}>さらに読み込む（{limit} 件表示中）</Text>
+            </Pressable>
+          ) : null
+        }
+      />
+    );
+
+  return (
+    <View style={{ flex: 1, backgroundColor: colors.surface0 }}>
+      <View
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          paddingHorizontal: layout.compact ? 10 : 14,
+          paddingVertical: 8,
+          borderBottomWidth: 1,
+          borderBottomColor: colors.border,
+        }}
+      >
+        <Text numberOfLines={1} style={{ flex: 1, color: colors.foreground, fontSize: 13 }}>
+          {data ? (data.branch ?? `detached @ ${data.head?.slice(0, 7) ?? "-"}`) : " "}
+          {data ? (
+            <Text style={{ color: colors.foregroundMuted }}>{`  ·  ${data.commits.length} commits`}</Text>
+          ) : null}
+        </Text>
+        {query.isFetching && !query.isPending ? (
+          <ActivityIndicator size="small" color={colors.foregroundMuted} />
+        ) : null}
+        <ToolbarButton
+          label={allBranches ? "全ブランチ" : "HEAD のみ"}
+          active={allBranches}
+          colors={colors}
+          onPress={toggleBranches}
+        />
+        <ToolbarButton label="更新" colors={colors} onPress={() => void query.refetch()} />
+      </View>
+      {body}
+    </View>
+  );
+}

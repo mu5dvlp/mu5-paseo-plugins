@@ -1,0 +1,22 @@
+# mu5 Sidebar
+
+A sidebar view that makes the workspace list easier to scan. Each project is separated from the next by a divider line, and the workspaces inside a project are indented under its heading.
+
+## How it works
+
+The plugin adds a sidebar view named "mu5 Sidebar". Select it in Settings > Sidebar > Sidebar view. Installing the plugin does not change the current view.
+
+## Capabilities
+
+- Divider line between projects.
+- Workspaces indented under their project heading.
+- Pinned workspaces listed at the top.
+- Project icon (the custom icon set in Paseo, or the first letter of the project name).
+- Workspace status: blue spinner while running, colored dot for needs input, failed, or finished.
+- Drag the grip (shown on hover, or always on touch layouts) to reorder projects, and workspaces within a project or the pinned list. The order is stored on this device.
+- A … button on each workspace (also right-click, or long press on touch) opens actions: rename, pin or unpin, labels, copy path, copy branch name, and archive (with confirmation). Mark as read or unread, open folder, and multi-select are not available to plugins.
+- A settings button on each project heading opens its project settings.
+- Click a project heading to collapse or expand it. The collapsed state is stored on this device.
+- The + button on a project heading starts a new workspace.
+
+The server part reads the custom project icon that Paseo stores in its home directory (`projects/icons`). This is not a public Paseo API; if the storage layout changes, the view shows the first letter instead. No data leaves the daemon machine.
