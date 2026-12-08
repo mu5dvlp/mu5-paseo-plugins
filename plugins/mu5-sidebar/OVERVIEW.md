@@ -18,5 +18,6 @@ The plugin adds a sidebar view named "mu5 Sidebar". Select it in Settings > Side
 - A settings button on each project heading opens its project settings.
 - Click a project heading to collapse or expand it. The collapsed state is stored on this device.
 - The + button on a project heading starts a new workspace.
+- The eye button on a project heading (shown on hover, or always on touch layouts) hides the project from this view. Hidden projects are listed in a collapsed "Hidden projects" section at the bottom, where each can be shown again. Hiding does not remove the project from Paseo; the hidden list is stored on this device. Pinned workspaces of a hidden project stay in the pinned list.
 
 The server part reads the custom project icon that Paseo stores in its home directory (`projects/icons`). This is not a public Paseo API; if the storage layout changes, the view shows the first letter instead. No data leaves the daemon machine.

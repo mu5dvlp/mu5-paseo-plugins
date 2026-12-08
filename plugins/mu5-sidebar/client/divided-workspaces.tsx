@@ -23,6 +23,8 @@ import { applyOrder, mergeOrder, Reorderable, type DragHandle } from "./reordera
 const WORKSPACE_INDENT = 28;
 const ROW_PADDING = 12;
 const GRIP_WIDTH = 14;
+/** Collapse chevron, sized to read like the 12px heading text. */
+const CHEVRON_SIZE = 14;
 
 type ViewProps = PluginSidebarViewProps;
 
@@ -33,6 +35,7 @@ interface Prefs {
   collapsed: readonly string[];
   projectOrder: readonly string[];
   workspaceOrder: Readonly<Record<string, readonly string[]>>;
+  hidden: readonly string[];
 }
 
 interface PrefsApi {
@@ -40,11 +43,12 @@ interface PrefsApi {
   toggleCollapsed(key: string): void;
   saveProjectOrder(keys: string[]): void;
   saveWorkspaceOrder(group: string, keys: string[]): void;
+  setHidden(key: string, hidden: boolean): void;
   setDragging(dragging: boolean): void;
   openMenu(reference: WorkspaceRef): void;
 }
 
-const EMPTY_PREFS: Prefs = { collapsed: [], projectOrder: [], workspaceOrder: {} };
+const EMPTY_PREFS: Prefs = { collapsed: [], projectOrder: [], workspaceOrder: {}, hidden: [] };
 const PrefsContext = createContext<PrefsApi | null>(null);
 
 function usePrefs(): PrefsApi {
@@ -261,7 +265,7 @@ function ProjectSection({
   first: boolean;
   handle: DragHandle;
 }) {
-  const { prefs, toggleCollapsed } = usePrefs();
+  const { prefs, toggleCollapsed, setHidden } = usePrefs();
   const collapsed = prefs.collapsed.includes(reference.key);
   const [hovered, setHovered] = useState(false);
   const project = useProject(reference);
@@ -271,6 +275,7 @@ function ProjectSection({
   });
   const onToggle = useCallback(() => toggleCollapsed(reference.key), [toggleCollapsed, reference.key]);
   const onNew = useCallback(() => view.navigation.openProject(reference), [view.navigation, reference]);
+  const onHide = useCallback(() => setHidden(reference.key, true), [setHidden, reference.key]);
   const onSettings = useCallback(() => {
     void openAppRoute(projectSettingsRoute(reference.hostId, reference.id));
     view.dismiss();
@@ -287,7 +292,6 @@ function ProjectSection({
         marginHorizontal: 4,
         backgroundColor: handle.dragging ? view.theme.colors.surface2 : undefined,
       },
-      chevron: { color: view.theme.colors.foregroundMuted, fontSize: 10, width: 10 },
       name: {
         flex: 1,
         color: view.theme.colors.foreground,
@@ -314,13 +318,24 @@ function ProjectSection({
           onPress={onToggle}
           style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 6, minHeight: 28 }}
         >
-          <Text style={styles.chevron}>{collapsed ? "▸" : "▾"}</Text>
+          <Icon name={collapsed ? "ChevronRight" : "ChevronDown"} size={CHEVRON_SIZE} color={view.theme.colors.foregroundMuted} />
           <ProjectIcon project={project} theme={view.theme} />
           <Text numberOfLines={1} style={styles.name}>
             {project.displayName}
           </Text>
           {collapsed && workspaces.length ? <Text style={styles.count}>{workspaces.length}</Text> : null}
         </Pressable>
+        {hovered || view.layout.compact ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Hide ${project.displayName}`}
+            onPress={onHide}
+            hitSlop={6}
+            style={{ paddingHorizontal: 2 }}
+          >
+            <Icon name="EyeOff" size={13} color={view.theme.colors.foregroundMuted} />
+          </Pressable>
+        ) : null}
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`Settings for ${project.displayName}`}
@@ -353,6 +368,71 @@ function ProjectSection({
   );
 }
 
+function HiddenProjectRow({ reference, view }: { reference: ProjectRef; view: ViewProps }) {
+  const { setHidden } = usePrefs();
+  const project = useProject(reference);
+  const onShow = useCallback(() => setHidden(reference.key, false), [setHidden, reference.key]);
+  if (!project) return null;
+  return (
+    <View
+      style={{
+        minHeight: 28,
+        paddingLeft: ROW_PADDING + GRIP_WIDTH,
+        paddingRight: ROW_PADDING,
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 6,
+        marginHorizontal: 4,
+      }}
+    >
+      <View style={{ opacity: 0.6 }}>
+        <ProjectIcon project={project} theme={view.theme} />
+      </View>
+      <Text numberOfLines={1} style={{ flex: 1, color: view.theme.colors.foregroundMuted, fontSize: 12 }}>
+        {project.displayName}
+      </Text>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`Show ${project.displayName}`}
+        onPress={onShow}
+        hitSlop={6}
+        style={{ paddingHorizontal: 2 }}
+      >
+        <Icon name="Eye" size={13} color={view.theme.colors.foregroundMuted} />
+      </Pressable>
+    </View>
+  );
+}
+
+/** Collapsed-by-default list of hidden projects, each with a button to show it again. */
+function HiddenProjects({ projects, view }: { projects: readonly ProjectRef[]; view: ViewProps }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <View>
+      <Divider view={view} />
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${open ? "Collapse" : "Expand"} hidden projects`}
+        onPress={() => setOpen((value) => !value)}
+        style={{
+          minHeight: 28,
+          paddingHorizontal: ROW_PADDING,
+          marginHorizontal: 4,
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 6,
+        }}
+      >
+        <Icon name={open ? "ChevronDown" : "ChevronRight"} size={CHEVRON_SIZE} color={view.theme.colors.foregroundMuted} />
+        <Text style={{ color: view.theme.colors.foregroundMuted, fontSize: 11 }}>
+          非表示のプロジェクト ({projects.length})
+        </Text>
+      </Pressable>
+      {open ? projects.map((reference) => <HiddenProjectRow key={reference.key} reference={reference} view={view} />) : null}
+    </View>
+  );
+}
+
 export function DividedWorkspaces(view: ViewProps) {
   const settings = useSettings(layoutPreferences);
   const [dragging, setDragging] = useState(false);
@@ -371,7 +451,7 @@ export function DividedWorkspaces(view: ViewProps) {
     ? EMPTY_PREFS
     : optimistic && optimistic.revision === settings.revision
       ? optimistic.prefs
-      : settings.values;
+      : { ...EMPTY_PREFS, ...settings.values };
 
   const save = useCallback(
     (change: (current: Prefs) => Partial<Prefs>) => {
@@ -395,6 +475,10 @@ export function DividedWorkspaces(view: ViewProps) {
         save((c) => ({
           collapsed: c.collapsed.includes(key) ? c.collapsed.filter((k) => k !== key) : [...c.collapsed, key],
         })),
+      setHidden: (key, hidden) =>
+        save((c) => ({
+          hidden: hidden ? (c.hidden.includes(key) ? c.hidden : [...c.hidden, key]) : c.hidden.filter((k) => k !== key),
+        })),
       saveProjectOrder: (keys) => save((c) => ({ projectOrder: mergeOrder(keys, c.projectOrder) })),
       saveWorkspaceOrder: (group, keys) =>
         save((c) => ({
@@ -405,8 +489,12 @@ export function DividedWorkspaces(view: ViewProps) {
   );
 
   const orderedProjects = useMemo(
-    () => applyOrder(projects, prefs.projectOrder, false),
-    [projects, prefs.projectOrder],
+    () => applyOrder(projects, prefs.projectOrder, false).filter((p) => !prefs.hidden.includes(p.key)),
+    [projects, prefs.projectOrder, prefs.hidden],
+  );
+  const hiddenProjects = useMemo(
+    () => projects.filter((p) => prefs.hidden.includes(p.key)),
+    [projects, prefs.hidden],
   );
 
   const heading = useMemo(
@@ -457,6 +545,7 @@ export function DividedWorkspaces(view: ViewProps) {
             />
           )}
         />
+        {hiddenProjects.length ? <HiddenProjects projects={hiddenProjects} view={view} /> : null}
         {settings.saveError ? <Text style={heading}>{settings.saveError}</Text> : null}
       </ScrollView>
       <WorkspaceMenu reference={menuFor} theme={view.theme} onClose={closeMenu} />

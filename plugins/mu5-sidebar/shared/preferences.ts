@@ -13,6 +13,8 @@ export const layoutPreferences = defineSettings({
     projectOrder: z.array(z.string()).default([]),
     /** Manual workspace order per group (project key, or PINNED_GROUP). Unlisted go first. */
     workspaceOrder: z.record(z.string(), z.array(z.string())).default({}),
+    /** Project keys hidden from the sidebar. Restored from the "Hidden projects" section. */
+    hidden: z.array(z.string()).default([]),
   }),
 });
 
