@@ -372,6 +372,8 @@ export function GitGraphPanel({ theme, layout, workspaceId, tab }: PluginWorkspa
   const [optimistic, setOptimistic] = useState<{ revision: string; selection: BranchSelection } | null>(
     null,
   );
+  // Used when settings cannot be saved (load error, no repo key): the choice still applies to this tab.
+  const [unsaved, setUnsaved] = useState<BranchSelection | null>(null);
 
   const fallbackSelection: BranchSelection =
     legacy.allBranches === false ? { mode: "head", refs: [] } : DEFAULT_SELECTION;
@@ -380,15 +382,20 @@ export function GitGraphPanel({ theme, layout, workspaceId, tab }: PluginWorkspa
   const selection: BranchSelection =
     settings.status === "ready" && optimistic && optimistic.revision === settings.revision
       ? optimistic.selection
-      : (storedSelection ?? fallbackSelection);
+      : settings.status === "ready" && repoKey
+        ? (storedSelection ?? fallbackSelection)
+        : (unsaved ?? fallbackSelection);
   const settingsSettled = settings.status !== "loading";
 
   const changeSelection = useCallback(
     (next: BranchSelection) => {
-      if (settings.status !== "ready" || !repoKey) return;
+      setSelected(null);
+      if (settings.status !== "ready" || !repoKey) {
+        setUnsaved(next);
+        return;
+      }
       const values = { ...settings.values, repos: { ...settings.values.repos, [repoKey]: next } };
       setOptimistic({ revision: settings.revision, selection: next });
-      setSelected(null);
       void settings.save(values, settings.revision).then((ok) => {
         if (!ok) setOptimistic(null);
       });

@@ -112,11 +112,15 @@ export async function readLog({
   }
   const branch = await tryGit(directory, ["symbolic-ref", "--short", "-q", "HEAD"]);
   const remotes = ((await tryGit(directory, ["remote"])) ?? "").split("\n").filter(Boolean);
+  // Fixed pseudo-options (server-defined, never client input). They must precede --end-of-options,
+  // after which git treats every argument as a revision and rejects "--branches" as a bad revision.
+  let revOptions: string[] = [];
   let revs: string[];
   let missingRefs: string[] = [];
   let fellBackToHead = false;
   if (selection.mode === "all") {
-    revs = ["--branches", "--remotes", "--tags", "HEAD"];
+    revOptions = ["--branches", "--remotes", "--tags"];
+    revs = ["HEAD"];
   } else if (selection.mode === "head") {
     revs = ["HEAD"];
   } else {
@@ -142,6 +146,7 @@ export async function readLog({
       "--decorate=short",
       `--format=${FORMAT}`,
       `--max-count=${limit + 1}`,
+      ...revOptions,
       "--end-of-options",
       ...revs,
       "--",

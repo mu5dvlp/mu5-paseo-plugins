@@ -22,7 +22,7 @@ mu5dvlp の [Paseo](https://paseo.sh) プラグイン集。各プラグインは
 - `index.server.ts`: サーバー（デーモン側）のエントリ。RPC ハンドラを登録する
 - `client/`: UI コンポーネント
 - `server/`: デーモン上で動く処理（`git` や `gh` の実行、ファイル読み取りなど）
-- `shared/`: クライアントとサーバーの両方が使う RPC 定義（`defineRpc`）と設定（`defineSettings`）
+- `shared/`: クライアントとサーバーの両方が使う RPC 定義（`defineRpc`）と設定（`defineSettings`）。`scope: "host"` の設定は `index.server.ts` で `server.registerSettings(...)` を呼ばないと保存されない
 - `README.md`: 人間向けの使い方（日本語）
 - `OVERVIEW.md`: Paseo のプラグイン一覧に出る説明（英語）。機能を変えたら更新する
 - `CLAUDE.md`: そのプラグインの詳細設計（エージェント向け、モデル非依存）

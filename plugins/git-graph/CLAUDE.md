@@ -17,7 +17,7 @@ Paseo への登場箇所 (`index.client.tsx`):
 | `paseo-plugin.json` | プラグイン ID・名前・Paseo バージョン要件 |
 | `package.json` | 配布対象 (`files`)、`typecheck` (`tsc --noEmit`)、依存 (`@getpaseo/plugin` 0.19.2 ほか) |
 | `index.client.tsx` | クライアント入口。パネル、Command Center 項目、ヘッダーボタンを登録し、解除関数を返す |
-| `index.server.ts` | サーバー入口。`git-graph.log` と `git-graph.branches` のハンドラを登録する |
+| `index.server.ts` | サーバー入口。`branchSettings` を `registerSettings` で登録し、`git-graph.log` と `git-graph.branches` のハンドラを登録する |
 | `shared/git.ts` | RPC 契約 (`gitLogRpc` / `gitBranchesRpc`)、zod スキーマ、ブランチ選択の設定 (`branchSettings`)、`DEFAULT_SELECTION`、`DEFAULT_LIMIT` |
 | `server/git.ts` | git 実行のラッパー、`git log` の出力パース (`parseLog`)、ブランチ一覧 (`listBranches`)、`readLog` / `readBranches` |
 | `client/layout.ts` | レーン (列) 割り当て `layoutGraph` |
@@ -47,10 +47,10 @@ Paseo への登場箇所 (`index.client.tsx`):
 2. `git rev-parse HEAD` が失敗 (コミットなし) なら、空の `commits` と `head: null` で `ok: true` を返す。
 3. `git symbolic-ref --short -q HEAD` (`branch`、detached では null)、`git remote` (`remotes`)。
 4. リビジョン指定 `revs` を `selection.mode` で決める。
-   - `all`: `--branches --remotes --tags HEAD`
+   - `all`: `--branches --remotes --tags`（`--end-of-options` の前に置く擬似オプション）と `HEAD`
    - `head`: `HEAD`
    - `custom`: `listBranches` (`git for-each-ref`) が返した `ref` の集合に含まれるものだけを採用する。含まれないものは `missingRefs` に入れる。採用が 0 件なら `HEAD` にして `fellBackToHead: true`。`for-each-ref` 自体が失敗したときは known を空として扱い、HEAD にフォールバックする。
-5. `git log --date-order --decorate=short --format=<FORMAT> --max-count=<limit+1> --end-of-options <revs...> --`。`limit+1` 件取って、超えたら `hasMore: true`、返すのは `limit` 件。失敗時は `ok: false` と `git log に失敗しました: ...` (サーバーログにも出す)。
+5. `git log --date-order --decorate=short --format=<FORMAT> --max-count=<limit+1> [--branches --remotes --tags] --end-of-options <revs...> --`。`--end-of-options` の後ろは全部リビジョンとして扱われるので、`--branches` などの擬似オプションは必ずその前に置く（後ろに置くと `fatal: bad revision '--branches'` になる）。`limit+1` 件取って、超えたら `hasMore: true`、返すのは `limit` 件。失敗時は `ok: false` と `git log に失敗しました: ...` (サーバーログにも出す)。
 
 `readBranches`: リポジトリ判定の後 `git for-each-ref --sort=refname --format=<BRANCH_FORMAT> refs/heads refs/remotes`。`symref` が空でない行 (`origin/HEAD` など) は除く。`current` は `%(HEAD)` が `*`、`upstream` は `%(upstream)` (空なら null)。
 
@@ -66,7 +66,7 @@ Paseo への登場箇所 (`index.client.tsx`):
 
 ### ブランチ選択の保存と適用
 
-- 設定 `branchSettings`: id `branches`、scope `host`、version 1。値は `{ repos: Record<string, BranchSelection> }` (既定 `{}`)。デーモンのホストに保存される。
+- 設定 `branchSettings`: id `branches`、scope `host`、version 1。値は `{ repos: Record<string, BranchSelection> }` (既定 `{}`)。デーモンのホストに保存される。保存には `index.server.ts` での `server.registerSettings(branchSettings)` が必要。設定を読めない・保存できないとき（`ready` でない、または repoKey が無い）は、選んだ内容をそのタブの中だけで使う（`unsaved`）。
 - キーは `workspace.projectRootPath || workspace.directory`。同じプロジェクトのワークツリーで共有される。
 - クライアントは `useSettings(branchSettings)` で読む。保存済みが無ければ `DEFAULT_SELECTION` (all)。旧版のタブ状態 `allBranches === false` のときだけ `head` を暫定値にする。
 - 変更時 (`changeSelection`) は `settings.save(values, revision)` を呼び、保存中は revision 付きの楽観値を表示する。revision が進むか保存失敗で楽観値を捨てる。設定が `ready` でない、または repoKey が無いときは何もしない。
@@ -94,6 +94,7 @@ Paseo への登場箇所 (`index.client.tsx`):
 - 引数インジェクション対策を維持する。`custom` の `refs` はクライアント入力なので、必ず `for-each-ref` の出力と照合した値だけを `git log` に渡し、`--end-of-options` の後ろに置く。コマンド文字列の連結や、照合を外す変更をしない。スキーマの `max(1024)` / `max(1000)` は件数と長さの上限にすぎず、安全性の根拠ではない。
 - パースは `FORMAT` の並び (`%H %P %D %an %ae %at %s`) と US/RS 区切りに直結している。フィールドを足す・並べ替えるときは `parseLog` の分割と `commitSchema` を揃える。件名に US/RS が含まれると壊れる。`BRANCH_FORMAT` も `listBranches` の分割と対応している。
 - `refs/stash` の除外と `%D` の分類 (`HEAD -> `, `tag: `) は git の出力文言に依存する。
+- `server.registerSettings(branchSettings)` を外さない。外すとクライアントの `useSettings` が `ready` にならず、ブランチの選択が保存されない。
 - 設定スキーマ (`branchSettings`) の形を変えるときは `version` を上げ、移行処理を検討する。現状は version 1 で migrate は無い。キー `repos` / id `branches` を変えると保存済みの選択が失われる。
 - `selection` は `git-graph` のクエリキーに入っている。選択の形を変えると別キャッシュになる。ブランチ一覧キーを変えるなら `GitGraphPanel.tsx` だけを直せばよい。
 - RPC 名は `git-graph.log` / `git-graph.branches`。変更時は `shared/git.ts` と `index.server.ts`、クライアントの `useRpc` を揃える。
