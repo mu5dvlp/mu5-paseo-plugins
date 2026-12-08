@@ -6,7 +6,7 @@ mu5dvlp の Paseo プラグイン集。各プラグインは `plugins/<name>` �
 | --- | --- | --- |
 | [`plugins/gh-auth-selector`](plugins/gh-auth-selector) | `paseo-gh-auth-selector` | サイドバーから GitHub CLI (`gh`) のアカウントを切り替え |
 | [`plugins/git-graph`](plugins/git-graph) | `paseo-git-graph` | ワークスペースの Git コミットグラフをパネル表示 |
-| [`plugins/mu5-sidebar`](plugins/mu5-sidebar) | `mu5-sidebar` | プロジェクト区切り・アイコン・並べ替え・ワークスペース操作付きのサイドバービュー |
+| [`plugins/mu5-sidebar`](plugins/mu5-sidebar) | `mu5-sidebar` | プロジェクト区切り・アイコン・並べ替え・非表示・ワークスペース操作付きのサイドバービュー |
 
 ## インストール
 
@@ -28,6 +28,17 @@ paseo plugin install "$PWD"
 # 編集後
 paseo plugin reload <plugin-id>
 ```
+
+## ドキュメント
+
+| 場所 | 内容 |
+| --- | --- |
+| `plugins/<name>/README.md` | 各プラグインの使い方 |
+| `plugins/<name>/CLAUDE.md` | 各プラグインの詳細設計（エージェント向け） |
+| [`COMMON.md`](COMMON.md) | エージェント共通のルール（[`CLAUDE.md`](CLAUDE.md) / [`AGENTS.md`](AGENTS.md) から参照） |
+| [`docs/adr/`](docs/adr) | アーキテクチャ上の決定事項 |
+| [`docs/history/`](docs/history) | 開発中の記録（想定と違った仕様、遭遇したバグ） |
+| [`docs/experiments/`](docs/experiments) | 改善サイクルの記録 |
 
 ## ライセンス
 

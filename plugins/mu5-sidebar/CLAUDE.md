@@ -1,0 +1,77 @@
+# mu5-sidebar 設計
+
+## 1. 概要
+
+Paseo のサイドバービュー「mu5 Sidebar」を追加するプラグイン。プロジェクトごとに区切り線を入れ、ワークスペースを見出しの下にインデントして並べる。Settings > Sidebar > Sidebar view で選んだときだけ使われる。プラグイン ID は `mu5-sidebar`、要求 Paseo は `>=0.19.2`。
+
+## 2. 構成
+
+| ファイル | 役割 |
+| --- | --- |
+| `index.client.tsx` | `client.addSidebarView` で `divided-workspaces` を登録する |
+| `index.server.ts` | `project_icon.get` RPC のハンドラを登録する |
+| `client/divided-workspaces.tsx` | ビュー本体。Pinned、プロジェクトの見出しとワークスペース行、非表示のプロジェクト一覧、設定の読み書き |
+| `client/reorderable.tsx` | ドラッグで並べ替える縦リスト `Reorderable`（PanResponder 製）と、並び順の適用・保存用の `applyOrder` / `mergeOrder` |
+| `client/workspace-menu.tsx` | ワークスペースの「…」メニュー（名前変更・ピン留め・ラベル・パス／ブランチ名のコピー・アーカイブ） |
+| `client/project-icon.tsx` | プロジェクトアイコン。カスタムアイコンを RPC で取得し、無ければ頭文字を出す |
+| `client/status-indicator.tsx` | ワークスペースの状態表示（実行中のスピナー、入力待ち・失敗・完了の色付きの点） |
+| `client/web.ts` | アプリ内ルートへの遷移（プロジェクト設定を開く） |
+| `server/project-icon.ts` | Paseo のホームからカスタムアイコンを読み、data URI で返す |
+| `shared/preferences.ts` | 端末ごとの表示設定 `layoutPreferences` |
+| `shared/project-icon.ts` | `project_icon.get` の RPC 定義 |
+
+## 3. データの流れ
+
+### プロジェクトとワークスペース
+
+- `useProjects({ orderBy: "displayName" })` で全プロジェクト、`useWorkspaces` でワークスペースを取る。
+- 表示するのは `!background && !archivingAt` のワークスペースだけ。ピン留めされたものは Pinned に、それ以外は所属プロジェクトの下に出る。
+- 手動の並び順が無いワークスペースは `lastPromptAt`（無ければ `createdAt`）の新しい順、同じなら名前順。
+
+### 表示設定（`layoutPreferences`）
+
+- `defineSettings`、`id: "layout"`、`scope: "device"`、`version: 1`。キーはホストをまたいで一意な ref の key。
+  - `collapsed`: 折りたたんだプロジェクト
+  - `projectOrder`: プロジェクトの手動の並び順。載っていないものは後ろ
+  - `workspaceOrder`: グループ（プロジェクトの key、または `PINNED_GROUP`）ごとのワークスペースの並び順。載っていないものは前
+  - `hidden`: 非表示にしたプロジェクト
+- 読み込み前は `EMPTY_PREFS`。読み込み後は `{ ...EMPTY_PREFS, ...settings.values }` にして、古い保存値に無い項目を補う。
+- 保存は楽観的更新。`settings.save(next, revision)` の間は `optimistic` を出し、revision が進むか保存に失敗したら捨てる。
+- 子コンポーネントは `PrefsContext` から `prefs` と操作（`toggleCollapsed` / `saveProjectOrder` / `saveWorkspaceOrder` / `setHidden` / `openMenu` / `setDragging`）を受け取る。
+
+### 並べ替え
+
+- `Reorderable` は各項目の高さだけを測り、位置は現在の順で高さを足して出す（react-native-web の onLayout は移動だけでは発火しないため）。
+- ドロップ後は `mergeOrder(表示中のkey, 保存済み)` で保存する。今は表示していない key（オフラインのホストや非表示のプロジェクト）は末尾に残る。
+- ドラッグ中は ScrollView のスクロールを止め、ドラッグ中のプロジェクトはワークスペースを畳んで出す。
+
+### プロジェクトの非表示
+
+- 見出しの目のアイコン（ホバー時、またはタッチ用レイアウトでは常に表示）で `hidden` に追加する。
+- 一覧の一番下の「非表示のプロジェクト (N)」（既定で閉じている）から `hidden` を外して戻す。
+- Paseo からプロジェクトは消えない。プラグイン SDK にプロジェクトを削除・アーカイブする API が無いため（`docs/adr/0002-sidebar-hide-projects.md`）。
+- 非表示のプロジェクトでも、ピン留めしたワークスペースは Pinned に残る。
+
+### プロジェクトアイコン
+
+- クライアントは `project.iconRevision` が null でないときだけ `project_icon.get` を呼ぶ。react-query のキーは `["project-icon", hostId, projectId, iconRevision]` で、`staleTime: Infinity`。
+- サーバーは `<PASEO_HOME or ~/.paseo>/projects/icons/<sha256(projectId)>.bin` を読み、先頭のバイトから MIME を判定して data URI を返す。1 MiB を超えるもの、判定できないもの、ファイルが無いものは `{ uri: null }`。
+
+### ワークスペースのメニュー
+
+- `paseo.workspaces.ref(reference)` の操作（`rename` / `setPinned` / `setLabel` / `archive` など）を `useMutation` で実行する。
+- 既読・未読の切り替え、フォルダを開く、複数選択は SDK に API が無いので出していない。
+
+## 4. 前提と制約
+
+- プロジェクトアイコンの保存場所は Paseo の公開 API ではない（`docs/adr/0003-project-icon-from-paseo-home.md`）。配置が変わると頭文字の表示に戻る。
+- プロジェクト設定を開く処理もアプリのルートに依存する（Web では `history.pushState` + `popstate`、ネイティブでは `paseo://` のディープリンク）。ルートが変わると開けなくなる。
+- 設定は端末ごとなので、別の端末では折りたたみ・並び順・非表示が引き継がれない。
+
+## 5. 変更時の注意
+
+- `layoutPreferences` の既存の項目の型や意味を変えるときは `version` を上げて `migrate` を書く。項目の追加は `.default(...)` を付ければ version を上げなくてよい（読み込み時に `EMPTY_PREFS` でも補っている）。
+- 並び順を保存するときは `mergeOrder` を通す。表示中の key だけで上書きすると、オフラインのホストや非表示のプロジェクトの位置が消える。
+- 型チェックは DOM ライブラリ無しで通している。`window` などを使うときは `client/web.ts` のように必要な分だけ宣言する。
+- react-native-web 専用のプロパティ（`onContextMenu`、`cursor` など）は `Platform.OS === "web"` のときだけ渡し、型は `as object` で逃がしている。
+- 機能を変えたら `README.md`（日本語）と `OVERVIEW.md`（英語）も更新する。

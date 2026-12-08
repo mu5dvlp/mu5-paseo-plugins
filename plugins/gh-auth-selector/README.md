@@ -20,7 +20,7 @@ GitHub CLI (`gh`) のアクティブアカウントを Paseo のサイドバー�
 ## 構成
 
 ```
-shared/gh.ts        RPC 契約 (ghAuth.status / ghAuth.switch)・設定定義・ソート等
+shared/gh.ts        RPC 契約 (gh-auth.status / gh-auth.switch)・設定定義・ソート等
 server/gh.ts        gh CLI ラッパー (PATH フォールバック、--json 非対応の旧 gh 対応)
 server/parse.ts     gh auth status のパース、トークン伏せ字処理
 index.server.ts     RPC ハンドラ登録

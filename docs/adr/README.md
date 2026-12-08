@@ -1,0 +1,33 @@
+# ADR（Architecture Decision Record）
+
+アーキテクチャ上の決定事項と、その理由を残す。
+
+## 書き方
+
+- ファイル名は `NNNN-短い名前.md`（連番）。
+- 一度決まった ADR は書き換えない。方針を変えるときは新しい ADR を作り、古い方の状態を「置き換え済み（NNNN）」にする。
+- 書式:
+
+```markdown
+# NNNN. タイトル
+
+- 状態: 採用 / 置き換え済み（NNNN） / 廃止
+- 日付: YYYY-MM-DD
+- 対象: リポジトリ全体 / plugins/<name>
+
+## 背景
+
+## 決定
+
+## 理由
+
+## 影響
+```
+
+## 一覧
+
+| 番号 | タイトル | 状態 |
+| --- | --- | --- |
+| [0001](0001-plugin-toolchain.md) | プラグインを独立パッケージにし、npm + tsc で管理する | 採用 |
+| [0002](0002-sidebar-hide-projects.md) | mu5-sidebar のプロジェクト除外は、端末ごとの非表示設定で実現する | 採用 |
+| [0003](0003-project-icon-from-paseo-home.md) | mu5-sidebar のプロジェクトアイコンを Paseo のホームから読む | 採用 |
