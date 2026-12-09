@@ -57,7 +57,7 @@ Paseo への登場箇所 (`index.client.tsx`):
 ### パース
 
 - `FORMAT` = `%H %P %D %an %ae %at %s` を `%x1f` (US) で連結し、末尾に `%x1e` (RS)。出力を RS で分割し、各レコードを US で分割する。`parents` は空白区切り、`timestamp` は `Number(%at) || 0`。
-- `%D` はカンマ区切りで `refs` にし、`refs/stash` は除く。クライアントは `HEAD -> x` (head)、`tag: x` (tag)、`remotes` に前方一致するもの (remote)、その他 (branch) に分類してラベル表示する。
+- `%D` はカンマ区切りで `refs` にし、`refs/stash` は除く。クライアントは `HEAD -> x` (head)、`tag: x` (tag)、`remotes` に前方一致するもの (remote)、その他 (branch) に分類してラベル表示する。ラベルの色は head がアクセント色の塗り、branch / remote が緑（`statusSuccess`）の枠と文字に白背景（`BRANCH_PILL_BG`）、tag が警告色の枠と文字。
 - `BRANCH_FORMAT` = `%(refname) %(refname:short) %(HEAD) %(symref) %(upstream)` を `%1f` で連結。1 行 1 ブランチ。
 
 ### レーン配置 (`client/layout.ts`)

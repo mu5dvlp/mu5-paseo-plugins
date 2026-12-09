@@ -154,11 +154,14 @@ const GraphCell = memo(function GraphCell({
   );
 });
 
+const BRANCH_PILL_BG = "#ffffff";
+
 function RefPill({ label, colors }: { label: RefLabel; colors: Colors }) {
   const tone: Record<RefKind, { bg: string; fg: string; border: string }> = {
     head: { bg: colors.accent, fg: colors.accentForeground, border: colors.accent },
-    branch: { bg: colors.surface2, fg: colors.foreground, border: colors.border },
-    remote: { bg: colors.surface1, fg: colors.foregroundMuted, border: colors.border },
+    // Non-HEAD branches: green outline and text on white, so they stand out from the gray rows.
+    branch: { bg: BRANCH_PILL_BG, fg: colors.statusSuccess, border: colors.statusSuccess },
+    remote: { bg: BRANCH_PILL_BG, fg: colors.statusSuccess, border: colors.statusSuccess },
     tag: { bg: colors.surface1, fg: colors.statusWarning, border: colors.statusWarning },
   };
   const style = tone[label.kind];
