@@ -17,7 +17,7 @@ The plugin adds a sidebar view named "mu5 Sidebar". Select it in Settings > Side
 - A … button on each workspace (also right-click, or long press on touch) opens actions: rename, pin or unpin, labels, copy path, copy branch name, and archive (with confirmation). Mark as read or unread, open folder, and multi-select are not available to plugins.
 - A settings button on each project heading opens its project settings.
 - Click a project heading to collapse or expand it. The collapsed state is stored on this device.
-- The + button on a project heading starts a new workspace.
+- The + button on a project heading creates a workspace in the project directory and opens it with an idle chat agent (settings copied from your most recent agent) and a terminal tab. Right-click or long press opens the regular New workspace screen, which is also used when there is no recent agent to copy from. Without a first prompt Paseo does not auto-name the workspace, so this view shows the title of its first chat as the name while no name is set (display only; Paseo's own name is unchanged, and renaming from the … menu overrides it).
 - The eye button on a project heading (shown on hover, or always on touch layouts) hides the project from this view. Hidden projects are listed in a collapsed "Hidden projects" section at the bottom, where each can be shown again. Hiding does not remove the project from Paseo; the hidden list is stored on this device. Pinned workspaces of a hidden project stay in the pinned list.
 
 The server part reads the custom project icon that Paseo stores in its home directory (`projects/icons`). This is not a public Paseo API; if the storage layout changes, the view shows the first letter instead. No data leaves the daemon machine.

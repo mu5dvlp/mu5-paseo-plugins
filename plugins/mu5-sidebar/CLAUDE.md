@@ -15,6 +15,9 @@ Paseo のサイドバービュー「mu5 Sidebar」を追加するプラグイン
 | `client/workspace-menu.tsx` | ワークスペースの「…」メニュー（名前変更・ピン留め・ラベル・パス／ブランチ名のコピー・アーカイブ） |
 | `client/project-icon.tsx` | プロジェクトアイコン。カスタムアイコンを RPC で取得し、無ければ頭文字を出す |
 | `client/status-indicator.tsx` | ワークスペースの状態表示（実行中のスピナー、入力待ち・失敗・完了の色付きの点） |
+| `client/quick-workspace.ts` | フック `useQuickWorkspace`。見出しの `+` で、ワークスペースとエージェント・ターミナルを作って開く |
+| `client/chat-title.ts` | フック `useChatTitle`。名前が未設定のワークスペースに出す、最初のチャットのタイトル |
+| `client/errors.ts` | エラー文言の整形 `errorMessage` |
 | `client/web.ts` | アプリ内ルートへの遷移（プロジェクト設定を開く） |
 | `server/project-icon.ts` | Paseo のホームからカスタムアイコンを読み、data URI で返す |
 | `shared/preferences.ts` | 端末ごとの表示設定 `layoutPreferences` |
@@ -26,6 +29,7 @@ Paseo のサイドバービュー「mu5 Sidebar」を追加するプラグイン
 
 - `useProjects({ orderBy: "displayName" })` で全プロジェクト、`useWorkspaces` でワークスペースを取る。
 - 表示するのは `!background && !archivingAt` のワークスペースだけ。ピン留めされたものは Pinned に、それ以外は所属プロジェクトの下に出る。
+- 表示名は `workspace.title ?? 最初のチャットのタイトル ?? workspace.name`（`useChatTitle`）。最初のチャットは、そのワークスペースの `background` でなく親の無いエージェントのうち、タイトルが空でない最も古いもの。アーカイブ済みのエージェントはクライアント状態に無いので、最初のチャットをアーカイブすると次のチャット、無ければ既定の名前に戻る。表示だけで Paseo 側の名前は変えない（`setTitle` を呼ばない）ので、既定のサイドバーではブランチ名のまま。並び順（`sortWorkspaces`）には影響しない。
 - 手動の並び順が無いワークスペースは `lastPromptAt`（無ければ `createdAt`）の新しい順、同じなら名前順。
 
 ### 表示設定（`layoutPreferences`）
@@ -62,10 +66,23 @@ Paseo のサイドバービュー「mu5 Sidebar」を追加するプラグイン
 - `paseo.workspaces.ref(reference)` の操作（`rename` / `setPinned` / `setLabel` / `archive` など）を `useMutation` で実行する。
 - 既読・未読の切り替え、フォルダを開く、複数選択は SDK に API が無いので出していない。
 
+### ワークスペースの即時作成
+
+見出しの `+` は New workspace 画面を出さず、プロジェクトのディレクトリでワークスペースを作る（`useQuickWorkspace`）。従来の画面は `+` の右クリック（web / デスクトップ）／長押しで開く。
+
+- `getPaseoClient(hostId).agents.list` で直近 50 件（作成日の新しい順、アーカイブ済みを含む）を取り、`background` でなく、親エージェントのラベル `paseo.parent-agent-id` が無く、`model` があるものを 1 つ選ぶ。ペイロードに `parentAgentId` は無く、親の有無はこのラベルで判定する（アプリ側の `createPluginAgentSnapshot` も同じラベルから親を出す）。
+- 選んだエージェントの provider / model / modeId / thinkingOptionId を `PaseoAgentConfig` に引き継ぐ（`provider` は `provider/model` 形式）。該当が無ければ `openProject` で従来の画面を開く。そこで一度始めれば次回から引き継げる。
+- `projects.ref(reference).createWorkspace()` でワークスペースを作り、`terminals.create()` と `agents.create({ config })`（プロンプトなし）を並行に始める。作成とエージェント起動の失敗を分けるため、`createWorkspace` に agent は渡さない。失敗は toast で知らせ、片方が失敗してももう片方は残す。
+- エージェントがクライアント状態に現れたら `navigation.openAgent(ref)` を呼ぶ。`openAgent` がチャットタブを前面で開き、ターミナルのタブは Paseo が後ろに足す。`openWorkspace` を先に呼ぶとタブの順序と前面が不定になるため使わない。
+- エージェントの作成に失敗した、または作成後 5 秒たっても ref が現れない場合は、`useWorkspaces` から取った ref で `openWorkspace` を呼ぶ。それも 5 秒で現れなければ何も開かずに終える。どの経路でも最後は `creating` が false に戻り、開くのは 1 回だけ。
+- ref は自作せず、`useAgents` / `useWorkspaces` が返したものを使う。待っていない間の購読は空を返す `where` にしている。
+
 ## 4. 前提と制約
 
 - プロジェクトアイコンの保存場所は Paseo の公開 API ではない（`docs/adr/0003-project-icon-from-paseo-home.md`）。配置が変わると頭文字の表示に戻る。
 - プロジェクト設定を開く処理もアプリのルートに依存する（Web では `history.pushState` + `popstate`、ネイティブでは `paseo://` のディープリンク）。ルートが変わると開けなくなる。
+- `+` で作るワークスペースはプロンプトなしで作るので、Paseo が最初のプロンプトから付ける自動命名は働かず、Paseo 側の名前はブランチ名などの既定のままになる。このビューでは最初のチャットのタイトルを表示名にして補っている。既定のサイドバーでは補われない。名前は「…」メニューで変更できる。
+- `+` は使わなくてもエージェントを 1 つ作り、権限モードなども直近のエージェントから引き継ぐ（`docs/adr/0004-quick-workspace-idle-agent.md`）。
 - 設定は端末ごとなので、別の端末では折りたたみ・並び順・非表示が引き継がれない。
 
 ## 5. 変更時の注意

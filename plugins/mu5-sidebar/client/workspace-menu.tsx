@@ -9,13 +9,11 @@ import {
   type WorkspaceRef,
 } from "@getpaseo/plugin/client";
 import { copyText, Icon, Modal, TextInput, useToast } from "@getpaseo/plugin/client/ui";
+import { useChatTitle } from "./chat-title";
+import { errorMessage } from "./errors";
 
 type Theme = PluginSidebarViewProps["theme"];
 type Page = "main" | "rename" | "labels" | "archive";
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
 
 function MenuItem({
   icon,
@@ -124,10 +122,12 @@ function MenuBody({
   setPage: (page: Page) => void;
 }) {
   const workspace = useWorkspace(reference);
+  const chatTitle = useChatTitle(reference);
   const paseo = usePaseo();
   const toast = useToast();
   const handle = useMemo(() => paseo.workspaces.ref(reference), [paseo, reference]);
-  const title = workspace ? (workspace.title ?? workspace.name) : "";
+  const defaultName = workspace ? (chatTitle ?? workspace.name) : "";
+  const title = workspace ? (workspace.title ?? defaultName) : "";
   const [name, setName] = useState(title);
   const [newLabel, setNewLabel] = useState("");
   const labelGroups = useWorkspaces({ hosts: [reference.hostId], groupBy: (item) => item.labels });
@@ -203,12 +203,12 @@ function MenuBody({
           onSubmitEditing={rename}
           autoFocus
           selectTextOnFocus
-          placeholder={workspace.name}
+          placeholder={defaultName}
           placeholderTextColor={theme.colors.foregroundMuted}
           accessibilityLabel="Workspace name"
           style={input}
         />
-        <Text style={muted}>Leave empty to use the default name ({workspace.name}).</Text>
+        <Text style={muted}>Leave empty to use the default name ({defaultName}).</Text>
         <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 8 }}>
           <Button title="Back" theme={theme} onPress={() => setPage("main")} />
           <Button title="Save" theme={theme} primary disabled={run.isPending} onPress={rename} />

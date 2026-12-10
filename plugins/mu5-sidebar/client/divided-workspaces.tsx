@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useMemo, useState } from "react";
-import { Platform, Pressable, ScrollView, Text, View, type GestureResponderHandlers } from "react-native";
+import { ActivityIndicator, Platform, Pressable, ScrollView, Text, View, type GestureResponderHandlers } from "react-native";
 import {
   useProject,
   useProjects,
@@ -13,7 +13,9 @@ import {
 import { Icon } from "@getpaseo/plugin/client/ui";
 import type { PluginWorkspaceSnapshot } from "@getpaseo/plugin";
 import { layoutPreferences, PINNED_GROUP } from "../shared/preferences";
+import { useChatTitle } from "./chat-title";
 import { ProjectIcon } from "./project-icon";
+import { useQuickWorkspace } from "./quick-workspace";
 import { StatusIndicator } from "./status-indicator";
 import { openAppRoute, projectSettingsRoute } from "./web";
 import { WorkspaceMenu } from "./workspace-menu";
@@ -118,6 +120,7 @@ function WorkspaceRow({
   handle: DragHandle;
 }) {
   const workspace = useWorkspace(reference);
+  const chatTitle = useChatTitle(reference);
   const { openMenu } = usePrefs();
   const [hovered, setHovered] = useState(false);
   const onMenu = useCallback(() => openMenu(reference), [openMenu, reference]);
@@ -157,7 +160,7 @@ function WorkspaceRow({
     [view.theme, indent, active, handle.dragging],
   );
   if (!workspace) return null;
-  const title = workspace.title ?? workspace.name;
+  const title = workspace.title ?? chatTitle ?? workspace.name;
   const detail =
     workspace.indicatorLabel && workspace.indicator !== "done"
       ? workspace.indicatorLabel
@@ -274,7 +277,21 @@ function ProjectSection({
     orderBy: sortWorkspaces,
   });
   const onToggle = useCallback(() => toggleCollapsed(reference.key), [toggleCollapsed, reference.key]);
-  const onNew = useCallback(() => view.navigation.openProject(reference), [view.navigation, reference]);
+  const { create, creating } = useQuickWorkspace(reference, view.navigation);
+  const onNewScreen = useCallback(() => view.navigation.openProject(reference), [view.navigation, reference]);
+  // Right-click on web/desktop opens the New workspace screen; long press does it elsewhere.
+  const newContextMenu = useMemo(
+    () =>
+      (Platform.OS === "web"
+        ? {
+            onContextMenu: (event: { preventDefault(): void }) => {
+              event.preventDefault();
+              onNewScreen();
+            },
+          }
+        : {}) as object,
+    [onNewScreen],
+  );
   const onHide = useCallback(() => setHidden(reference.key, true), [setHidden, reference.key]);
   const onSettings = useCallback(() => {
     void openAppRoute(projectSettingsRoute(reference.hostId, reference.id));
@@ -299,7 +316,8 @@ function ProjectSection({
         fontWeight: "600" as const,
       },
       count: { color: view.theme.colors.foregroundMuted, fontSize: 11 },
-      plus: { color: view.theme.colors.foregroundMuted, fontSize: 16, paddingHorizontal: 4 },
+      plus: { color: view.theme.colors.foregroundMuted, fontSize: 16 },
+      plusBox: { width: 18, height: 20, alignItems: "center" as const, justifyContent: "center" as const },
     }),
     [view.theme, handle.dragging],
   );
@@ -348,10 +366,22 @@ function ProjectSection({
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`New workspace in ${project.displayName}`}
-          onPress={onNew}
+          accessibilityHint="Creates a workspace in the project directory. Long press or right-click for the New workspace screen."
+          accessibilityState={{ busy: creating, disabled: creating }}
+          disabled={creating}
+          onPress={create}
+          onLongPress={onNewScreen}
+          {...newContextMenu}
           hitSlop={6}
         >
-          <Text style={styles.plus}>+</Text>
+          {/* Same box as the + so the heading does not shift while creating. */}
+          <View style={styles.plusBox}>
+            {creating ? (
+              <ActivityIndicator size="small" color={view.theme.colors.foregroundMuted} />
+            ) : (
+              <Text style={styles.plus}>+</Text>
+            )}
+          </View>
         </Pressable>
         <Grip
           handlers={handle.handlers}
