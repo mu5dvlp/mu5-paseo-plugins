@@ -26,5 +26,6 @@
 
 ## 一覧
 
+- [2026-12-10 権限のないリポジトリの Dependabot アラートが、GraphQL では 0 件になる](2026-12-10-dependabot-graphql-zero-without-permission.md)
 - [2026-12-08 プラグイン SDK にプロジェクトを削除する API が無い](2026-12-08-sdk-no-project-removal.md)
 - [2026-12-08 git-graph のブランチ選択が動かなかった](2026-12-08-git-graph-branch-selection-bugs.md)

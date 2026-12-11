@@ -4,6 +4,7 @@ mu5dvlp の Paseo プラグイン集。各プラグインは `plugins/<name>` �
 
 | ディレクトリ | プラグイン ID | 内容 |
 | --- | --- | --- |
+| [`plugins/dependabot-dashboard`](plugins/dependabot-dashboard) | `dependabot-dashboard` | 閲覧できる全リポジトリの Dependabot アラートを 1 画面に集約 |
 | [`plugins/gh-auth-selector`](plugins/gh-auth-selector) | `paseo-gh-auth-selector` | サイドバーから GitHub CLI (`gh`) のアカウントを切り替え |
 | [`plugins/git-graph`](plugins/git-graph) | `paseo-git-graph` | ワークスペースの Git コミットグラフをパネル表示 |
 | [`plugins/mu5-sidebar`](plugins/mu5-sidebar) | `mu5-sidebar` | プロジェクト区切り・アイコン・並べ替え・非表示・ワークスペース操作付きのサイドバービュー |
@@ -13,6 +14,7 @@ mu5dvlp の Paseo プラグイン集。各プラグインは `plugins/<name>` �
 GitHub から（サブディレクトリを指定）:
 
 ```bash
+paseo plugin install github:mu5dvlp/mu5-paseo-plugins:plugins/dependabot-dashboard
 paseo plugin install github:mu5dvlp/mu5-paseo-plugins:plugins/gh-auth-selector
 paseo plugin install github:mu5dvlp/mu5-paseo-plugins:plugins/git-graph
 paseo plugin install github:mu5dvlp/mu5-paseo-plugins:plugins/mu5-sidebar

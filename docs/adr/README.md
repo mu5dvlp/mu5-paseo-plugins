@@ -32,3 +32,4 @@
 | [0002](0002-sidebar-hide-projects.md) | mu5-sidebar のプロジェクト除外は、端末ごとの非表示設定で実現する | 採用 |
 | [0003](0003-project-icon-from-paseo-home.md) | mu5-sidebar のプロジェクトアイコンを Paseo のホームから読む | 採用 |
 | [0004](0004-quick-workspace-idle-agent.md) | mu5-sidebar の `+` はプロンプトなしのエージェントでワークスペースを作る | 採用 |
+| [0005](0005-dependabot-active-gh-account.md) | dependabot-dashboard は gh のアクティブアカウントと GraphQL でアラートを集める | 採用 |
