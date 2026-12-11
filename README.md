@@ -14,11 +14,15 @@ mu5dvlp の Paseo プラグイン集。各プラグインは `plugins/<name>` �
 GitHub から（サブディレクトリを指定）:
 
 ```bash
-paseo plugin install github:mu5dvlp/mu5-paseo-plugins:plugins/dependabot-dashboard
-paseo plugin install github:mu5dvlp/mu5-paseo-plugins:plugins/gh-auth-selector
-paseo plugin install github:mu5dvlp/mu5-paseo-plugins:plugins/git-graph
-paseo plugin install github:mu5dvlp/mu5-paseo-plugins:plugins/mu5-sidebar
+paseo plugin install git:mu5dvlp/mu5-paseo-plugins:plugins/dependabot-dashboard --ref main
+paseo plugin install git:mu5dvlp/mu5-paseo-plugins:plugins/gh-auth-selector --ref main
+paseo plugin install git:mu5dvlp/mu5-paseo-plugins:plugins/git-graph --ref main
+paseo plugin install git:mu5dvlp/mu5-paseo-plugins:plugins/mu5-sidebar --ref main
 ```
+
+新しいコミットを取り込むときは `paseo plugin update <plugin-id>`。
+
+ローカルパスでインストール済みのものを GitHub からに切り替えるときは、`paseo plugin remove <plugin-id>` のあと上のコマンドで入れ直す。`remove` はホストに保存された設定（`~/.paseo/plugin-settings/<plugin-id>/`）も消すので、残したいときは先にコピーしておき、入れ直したあと戻して `paseo plugin reload <plugin-id>` する。
 
 ローカルで開発する場合:
 

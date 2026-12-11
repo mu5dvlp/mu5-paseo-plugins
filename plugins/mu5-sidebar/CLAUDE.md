@@ -89,6 +89,7 @@ Paseo のサイドバービュー「mu5 Sidebar」を追加するプラグイン
 
 - `layoutPreferences` の既存の項目の型や意味を変えるときは `version` を上げて `migrate` を書く。項目の追加は `.default(...)` を付ければ version を上げなくてよい（読み込み時に `EMPTY_PREFS` でも補っている）。
 - 並び順を保存するときは `mergeOrder` を通す。表示中の key だけで上書きすると、オフラインのホストや非表示のプロジェクトの位置が消える。
+- `PaseoAgentConfig`（`client/quick-workspace.ts`）は `@getpaseo/client` から import せず、`getPaseoClient` の戻り値の `agents.create` の引数から導いている。直接 import すると GitHub からのインストールでビルドに失敗する（`docs/history/2026-12-11-git-install-without-node-modules.md`）。
 - 型チェックは DOM ライブラリ無しで通している。`window` などを使うときは `client/web.ts` のように必要な分だけ宣言する。
 - react-native-web 専用のプロパティ（`onContextMenu`、`cursor` など）は `Platform.OS === "web"` のときだけ渡し、型は `as object` で逃がしている。
 - 機能を変えたら `README.md`（日本語）と `OVERVIEW.md`（英語）も更新する。

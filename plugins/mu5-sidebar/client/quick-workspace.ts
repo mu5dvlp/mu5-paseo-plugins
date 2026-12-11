@@ -8,8 +8,13 @@ import {
   type ProjectRef,
 } from "@getpaseo/plugin/client";
 import { useToast } from "@getpaseo/plugin/client/ui";
-import type { PaseoAgentConfig } from "@getpaseo/client";
 import { errorMessage } from "./errors";
+
+/**
+ * Agent config accepted by `agents.create`. Derived from the plugin SDK instead of importing
+ * `@getpaseo/client`, which Paseo cannot resolve when it builds a Git install (no node_modules there).
+ */
+type PaseoAgentConfig = Parameters<ReturnType<typeof getPaseoClient>["agents"]["create"]>[0]["config"];
 
 /** How long to wait for the new agent to show up in client state before opening the workspace instead. */
 const REF_TIMEOUT_MS = 5000;

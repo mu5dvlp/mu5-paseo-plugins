@@ -33,8 +33,10 @@ mu5dvlp の [Paseo](https://paseo.sh) プラグイン集。各プラグインは
 - 言語は TypeScript。SDK は `@getpaseo/plugin`（バージョンは各 `package.json` で固定）。
 - パッケージ管理は npm（プラグインごとに `package-lock.json`）。テンプレートの bun / vitest / oxlint を採らない理由は `docs/adr/0001-plugin-toolchain.md`。
 - UI は React Native（react-native-web で Web / デスクトップにも出る）。DOM API に直接依存しない。
+- import してよいのは `@getpaseo/plugin`（とその `/client` `/client/ui` `/server`）、`react`、`react-native`、`@tanstack/react-query`、`zod` だけ。`@getpaseo/client` など SDK が内部で使うパッケージは、`import type` でも直接 import しない。GitHub からのインストールは `node_modules` 無しでビルドされるため解決できず、インストールに失敗する（ローカルの `npm install` 済みフォルダでは通ってしまうので気づきにくい）。必要な型は `ReturnType` / `Parameters` で SDK の公開 API から導く。
 - 変更後は対象プラグインのフォルダで `npm run typecheck` を通す。
 - 動作確認は `paseo plugin install "$PWD"`（初回）/ `paseo plugin reload <plugin-id>`（2 回目以降）。
+- 普段使いのインストールは GitHub から（README の手順）。リポジトリは外付け SSD にあり、ローカルパスでインストールすると SSD を外したときに「Plugin manifest is missing」で読み込めなくなる。push 前の変更を試すときだけローカルパスに切り替える。
 - サーバー側でコマンドを実行するときはシェルを通さず、引数配列で渡す。ユーザー入力やリポジトリ由来の文字列はオプションとして解釈されないよう検証する。
 - Paseo の公開 API に無いもの（Paseo のホームディレクトリ内のファイル、アプリのルートなど）に頼る場合は、壊れたときのフォールバックを用意し、`docs/adr/` に記録する。
 
