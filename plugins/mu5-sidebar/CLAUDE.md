@@ -9,10 +9,11 @@ Paseo のサイドバービュー「mu5 Sidebar」を追加するプラグイン
 | ファイル | 役割 |
 | --- | --- |
 | `index.client.tsx` | `client.addSidebarView` で `divided-workspaces` を登録する |
-| `index.server.ts` | `project_icon.get` RPC のハンドラを登録する |
+| `index.server.ts` | `project_icon.get` と `project.remove` の RPC ハンドラを登録する |
 | `client/divided-workspaces.tsx` | ビュー本体。Pinned、プロジェクトの見出しとワークスペース行、非表示のプロジェクト一覧、設定の読み書き |
 | `client/reorderable.tsx` | ドラッグで並べ替える縦リスト `Reorderable`（PanResponder 製）と、並び順の適用・保存用の `applyOrder` / `mergeOrder` |
 | `client/workspace-menu.tsx` | ワークスペースの「…」メニュー（名前変更・ピン留め・ラベル・パス／ブランチ名のコピー・アーカイブ） |
+| `client/remove-project.tsx` | プロジェクト削除の確認ダイアログ `RemoveProjectDialog`（`project.remove` RPC を呼ぶ） |
 | `client/project-icon.tsx` | プロジェクトアイコン。カスタムアイコンを RPC で取得し、無ければ頭文字を出す |
 | `client/status-indicator.tsx` | ワークスペースの状態表示（実行中のスピナー、入力待ち・失敗・完了の色付きの点） |
 | `client/quick-workspace.ts` | フック `useQuickWorkspace`。見出しの `+` で、ワークスペースとエージェント・ターミナルを作って開く |
@@ -20,8 +21,10 @@ Paseo のサイドバービュー「mu5 Sidebar」を追加するプラグイン
 | `client/errors.ts` | エラー文言の整形 `errorMessage` |
 | `client/web.ts` | アプリ内ルートへの遷移（プロジェクト設定を開く） |
 | `server/project-icon.ts` | Paseo のホームからカスタムアイコンを読み、data URI で返す |
+| `server/project-remove.ts` | 同梱の paseo CLI を `execFile` で実行して、プロジェクトを削除する |
 | `shared/preferences.ts` | 端末ごとの表示設定 `layoutPreferences` |
 | `shared/project-icon.ts` | `project_icon.get` の RPC 定義 |
+| `shared/project-remove.ts` | `project.remove` の RPC 定義とプロジェクト ID の正規表現 |
 
 ## 3. データの流れ
 
@@ -41,7 +44,7 @@ Paseo のサイドバービュー「mu5 Sidebar」を追加するプラグイン
   - `hidden`: 非表示にしたプロジェクト
 - 読み込み前は `EMPTY_PREFS`。読み込み後は `{ ...EMPTY_PREFS, ...settings.values }` にして、古い保存値に無い項目を補う。
 - 保存は楽観的更新。`settings.save(next, revision)` の間は `optimistic` を出し、revision が進むか保存に失敗したら捨てる。
-- 子コンポーネントは `PrefsContext` から `prefs` と操作（`toggleCollapsed` / `saveProjectOrder` / `saveWorkspaceOrder` / `setHidden` / `openMenu` / `setDragging`）を受け取る。
+- 子コンポーネントは `PrefsContext` から `prefs` と操作（`toggleCollapsed` / `saveProjectOrder` / `saveWorkspaceOrder` / `setHidden` / `openMenu` / `openRemove` / `forgetProject` / `setDragging`）を受け取る。
 
 ### 並べ替え
 
@@ -53,8 +56,19 @@ Paseo のサイドバービュー「mu5 Sidebar」を追加するプラグイン
 
 - 見出しの目のアイコン（ホバー時、またはタッチ用レイアウトでは常に表示）で `hidden` に追加する。
 - 一覧の一番下の「非表示のプロジェクト (N)」（既定で閉じている）から `hidden` を外して戻す。
-- Paseo からプロジェクトは消えない。プラグイン SDK にプロジェクトを削除・アーカイブする API が無いため（`docs/adr/0002-sidebar-hide-projects.md`）。
+- 非表示は Paseo からプロジェクトを消さない。プラグイン SDK にプロジェクトを削除・アーカイブする API が無いため（`docs/adr/0002-sidebar-hide-projects.md`）。削除は別の操作（下の「プロジェクトの削除」）。
 - 非表示のプロジェクトでも、ピン留めしたワークスペースは Pinned に残る。
+
+### プロジェクトの削除
+
+見出しのゴミ箱アイコン（目のアイコンと同じ条件で表示）と、非表示一覧の各行のゴミ箱アイコンから、Paseo 既定のサイドバーの「Remove project」と同じ削除ができる。
+
+- クライアント: `DividedWorkspaces` が `removeFor` を持つ単一のダイアログ（`RemoveProjectDialog`）を出し、`PrefsContext` の `openRemove(reference)` で開く。確認後に `project.remove` RPC を `useMutation` で呼び、失敗は toast、成功したら閉じて `forgetProject` で `hidden` / `collapsed` / `projectOrder` / `workspaceOrder[key]` からそのプロジェクトの key を 1 回の `save` で消す。
+- サーバー: SDK に削除 API が無いので、同梱の paseo CLI を実行する（`docs/adr/0007-sidebar-remove-project-via-cli.md`）。実行ファイルは環境変数 `PASEO_CLI`（無ければ PATH の `paseo`）、`PASEO_HOME` があれば `--home` で渡す。シェルを通さず引数配列で、30 秒のタイムアウト付き。
+  1. `project ls --json [--home H]` で、そのデーモンが対象の `projectId` を持つか確認する。無ければ削除せずエラーを返す。
+  2. `project delete <projectId> --json [--home H]` を実行する。
+- `projectId` は `^prj_[A-Za-z0-9]+$` で、RPC の入力とサーバーの両方で検証する。
+- ディスク上のファイルは変更されない。
 
 ### プロジェクトアイコン
 
@@ -83,6 +97,7 @@ Paseo のサイドバービュー「mu5 Sidebar」を追加するプラグイン
 - プロジェクト設定を開く処理もアプリのルートに依存する（Web では `history.pushState` + `popstate`、ネイティブでは `paseo://` のディープリンク）。ルートが変わると開けなくなる。
 - `+` で作るワークスペースはプロンプトなしで作るので、Paseo が最初のプロンプトから付ける自動命名は働かず、Paseo 側の名前はブランチ名などの既定のままになる。このビューでは最初のチャットのタイトルを表示名にして補っている。既定のサイドバーでは補われない。名前は「…」メニューで変更できる。
 - `+` は使わなくてもエージェントを 1 つ作り、権限モードなども直近のエージェントから引き継ぐ（`docs/adr/0004-quick-workspace-idle-agent.md`）。
+- プロジェクトの削除は同梱の paseo CLI（`PASEO_CLI`）の `project ls` / `project delete` に依存する。CLI の引数や出力が変わると削除できなくなる（エラーを toast で出す）。`useRpc` は送り先のホストを選べず、RPC はアプリが選んだホストに届くので、別ホストのプロジェクトは削除できない（サーバーが自分のデーモンに無い ID を拒否する）。
 - 設定は端末ごとなので、別の端末では折りたたみ・並び順・非表示が引き継がれない。
 
 ## 5. 変更時の注意

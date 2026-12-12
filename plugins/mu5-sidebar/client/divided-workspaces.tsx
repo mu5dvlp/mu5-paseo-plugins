@@ -17,6 +17,7 @@ import { useChatTitle } from "./chat-title";
 import { ProjectIcon } from "./project-icon";
 import { useQuickWorkspace } from "./quick-workspace";
 import { StatusIndicator } from "./status-indicator";
+import { RemoveProjectDialog } from "./remove-project";
 import { openAppRoute, projectSettingsRoute } from "./web";
 import { WorkspaceMenu } from "./workspace-menu";
 import { applyOrder, mergeOrder, Reorderable, type DragHandle } from "./reorderable";
@@ -48,6 +49,8 @@ interface PrefsApi {
   setHidden(key: string, hidden: boolean): void;
   setDragging(dragging: boolean): void;
   openMenu(reference: WorkspaceRef): void;
+  openRemove(reference: ProjectRef): void;
+  forgetProject(key: string): void;
 }
 
 const EMPTY_PREFS: Prefs = { collapsed: [], projectOrder: [], workspaceOrder: {}, hidden: [] };
@@ -268,7 +271,7 @@ function ProjectSection({
   first: boolean;
   handle: DragHandle;
 }) {
-  const { prefs, toggleCollapsed, setHidden } = usePrefs();
+  const { prefs, toggleCollapsed, setHidden, openRemove } = usePrefs();
   const collapsed = prefs.collapsed.includes(reference.key);
   const [hovered, setHovered] = useState(false);
   const project = useProject(reference);
@@ -292,6 +295,7 @@ function ProjectSection({
         : {}) as object,
     [onNewScreen],
   );
+  const onRemove = useCallback(() => openRemove(reference), [openRemove, reference]);
   const onHide = useCallback(() => setHidden(reference.key, true), [setHidden, reference.key]);
   const onSettings = useCallback(() => {
     void openAppRoute(projectSettingsRoute(reference.hostId, reference.id));
@@ -354,6 +358,17 @@ function ProjectSection({
             <Icon name="EyeOff" size={13} color={view.theme.colors.foregroundMuted} />
           </Pressable>
         ) : null}
+        {hovered || view.layout.compact ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Remove ${project.displayName}`}
+            onPress={onRemove}
+            hitSlop={6}
+            style={{ paddingHorizontal: 2 }}
+          >
+            <Icon name="Trash2" size={13} color={view.theme.colors.foregroundMuted} />
+          </Pressable>
+        ) : null}
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`Settings for ${project.displayName}`}
@@ -399,8 +414,9 @@ function ProjectSection({
 }
 
 function HiddenProjectRow({ reference, view }: { reference: ProjectRef; view: ViewProps }) {
-  const { setHidden } = usePrefs();
+  const { setHidden, openRemove } = usePrefs();
   const project = useProject(reference);
+  const onRemove = useCallback(() => openRemove(reference), [openRemove, reference]);
   const onShow = useCallback(() => setHidden(reference.key, false), [setHidden, reference.key]);
   if (!project) return null;
   return (
@@ -429,6 +445,15 @@ function HiddenProjectRow({ reference, view }: { reference: ProjectRef; view: Vi
         style={{ paddingHorizontal: 2 }}
       >
         <Icon name="Eye" size={13} color={view.theme.colors.foregroundMuted} />
+      </Pressable>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`Remove ${project.displayName}`}
+        onPress={onRemove}
+        hitSlop={6}
+        style={{ paddingHorizontal: 2 }}
+      >
+        <Icon name="Trash2" size={13} color={view.theme.colors.foregroundMuted} />
       </Pressable>
     </View>
   );
@@ -468,6 +493,8 @@ export function DividedWorkspaces(view: ViewProps) {
   const [dragging, setDragging] = useState(false);
   const [menuFor, setMenuFor] = useState<WorkspaceRef | null>(null);
   const closeMenu = useCallback(() => setMenuFor(null), []);
+  const [removeFor, setRemoveFor] = useState<ProjectRef | null>(null);
+  const closeRemove = useCallback(() => setRemoveFor(null), []);
 
   const projects = useProjects({ orderBy: "displayName" });
   const pinned = useWorkspaces({
@@ -501,6 +528,7 @@ export function DividedWorkspaces(view: ViewProps) {
       prefs,
       setDragging,
       openMenu: setMenuFor,
+      openRemove: setRemoveFor,
       toggleCollapsed: (key) =>
         save((c) => ({
           collapsed: c.collapsed.includes(key) ? c.collapsed.filter((k) => k !== key) : [...c.collapsed, key],
@@ -509,6 +537,16 @@ export function DividedWorkspaces(view: ViewProps) {
         save((c) => ({
           hidden: hidden ? (c.hidden.includes(key) ? c.hidden : [...c.hidden, key]) : c.hidden.filter((k) => k !== key),
         })),
+      forgetProject: (key) =>
+        save((c) => {
+          const { [key]: _removed, ...workspaceOrder } = c.workspaceOrder;
+          return {
+            hidden: c.hidden.filter((k) => k !== key),
+            collapsed: c.collapsed.filter((k) => k !== key),
+            projectOrder: c.projectOrder.filter((k) => k !== key),
+            workspaceOrder,
+          };
+        }),
       saveProjectOrder: (keys) => save((c) => ({ projectOrder: mergeOrder(keys, c.projectOrder) })),
       saveWorkspaceOrder: (group, keys) =>
         save((c) => ({
@@ -579,6 +617,12 @@ export function DividedWorkspaces(view: ViewProps) {
         {settings.saveError ? <Text style={heading}>{settings.saveError}</Text> : null}
       </ScrollView>
       <WorkspaceMenu reference={menuFor} theme={view.theme} onClose={closeMenu} />
+      <RemoveProjectDialog
+        reference={removeFor}
+        theme={view.theme}
+        onClose={closeRemove}
+        onRemoved={(reference) => api.forgetProject(reference.key)}
+      />
     </PrefsContext.Provider>
   );
 }

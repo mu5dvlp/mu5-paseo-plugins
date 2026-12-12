@@ -54,7 +54,7 @@ function MenuItem({
   );
 }
 
-function Button({
+export function Button({
   title,
   theme,
   onPress,

@@ -33,3 +33,4 @@
 | [0003](0003-project-icon-from-paseo-home.md) | mu5-sidebar のプロジェクトアイコンを Paseo のホームから読む | 採用 |
 | [0004](0004-quick-workspace-idle-agent.md) | mu5-sidebar の `+` はプロンプトなしのエージェントでワークスペースを作る | 採用 |
 | [0005](0005-dependabot-active-gh-account.md) | dependabot-dashboard は gh のアクティブアカウントと GraphQL でアラートを集める | 採用 |
+| [0007](0007-sidebar-remove-project-via-cli.md) | mu5-sidebar のプロジェクト削除は、同梱の paseo CLI をサーバーから実行して行う | 採用 |
