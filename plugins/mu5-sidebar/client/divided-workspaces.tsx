@@ -12,6 +12,7 @@ import {
 } from "@getpaseo/plugin/client";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import type { PluginWorkspaceSnapshot } from "@getpaseo/plugin";
+import { sidebarOptions } from "../shared/options";
 import { layoutPreferences, PINNED_GROUP } from "../shared/preferences";
 import { useChatTitle } from "./chat-title";
 import { ProjectIcon } from "./project-icon";
@@ -43,6 +44,7 @@ interface Prefs {
 
 interface PrefsApi {
   prefs: Prefs;
+  showHideButton: boolean;
   toggleCollapsed(key: string): void;
   saveProjectOrder(keys: string[]): void;
   saveWorkspaceOrder(group: string, keys: string[]): void;
@@ -271,7 +273,7 @@ function ProjectSection({
   first: boolean;
   handle: DragHandle;
 }) {
-  const { prefs, toggleCollapsed, setHidden, openRemove } = usePrefs();
+  const { prefs, showHideButton, toggleCollapsed, setHidden, openRemove } = usePrefs();
   const collapsed = prefs.collapsed.includes(reference.key);
   const [hovered, setHovered] = useState(false);
   const project = useProject(reference);
@@ -347,7 +349,7 @@ function ProjectSection({
           </Text>
           {collapsed && workspaces.length ? <Text style={styles.count}>{workspaces.length}</Text> : null}
         </Pressable>
-        {hovered || view.layout.compact ? (
+        {showHideButton && (hovered || view.layout.compact) ? (
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={`Hide ${project.displayName}`}
@@ -490,6 +492,8 @@ function HiddenProjects({ projects, view }: { projects: readonly ProjectRef[]; v
 
 export function DividedWorkspaces(view: ViewProps) {
   const settings = useSettings(layoutPreferences);
+  const options = useSettings(sidebarOptions);
+  const showHideButton = options.status === "ready" && options.values.showHideButton;
   const [dragging, setDragging] = useState(false);
   const [menuFor, setMenuFor] = useState<WorkspaceRef | null>(null);
   const closeMenu = useCallback(() => setMenuFor(null), []);
@@ -526,6 +530,7 @@ export function DividedWorkspaces(view: ViewProps) {
   const api = useMemo<PrefsApi>(
     () => ({
       prefs,
+      showHideButton,
       setDragging,
       openMenu: setMenuFor,
       openRemove: setRemoveFor,
@@ -553,7 +558,7 @@ export function DividedWorkspaces(view: ViewProps) {
           workspaceOrder: { ...c.workspaceOrder, [group]: mergeOrder(keys, c.workspaceOrder[group] ?? []) },
         })),
     }),
-    [prefs, save],
+    [prefs, showHideButton, save],
   );
 
   const orderedProjects = useMemo(

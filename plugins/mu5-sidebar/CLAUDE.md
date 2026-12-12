@@ -8,9 +8,10 @@ Paseo のサイドバービュー「mu5 Sidebar」を追加するプラグイン
 
 | ファイル | 役割 |
 | --- | --- |
-| `index.client.tsx` | `client.addSidebarView` で `divided-workspaces` を登録する |
+| `index.client.tsx` | `client.addSidebarView` で `divided-workspaces`、`client.addSettingsScreen` で設定画面を登録する |
 | `index.server.ts` | `project_icon.get` と `project.remove` の RPC ハンドラを登録する |
 | `client/divided-workspaces.tsx` | ビュー本体。Pinned、プロジェクトの見出しとワークスペース行、非表示のプロジェクト一覧、設定の読み書き |
+| `client/settings-screen.tsx` | プラグイン設定画面 `SettingsScreen`（非表示ボタンのスイッチ） |
 | `client/reorderable.tsx` | ドラッグで並べ替える縦リスト `Reorderable`（PanResponder 製）と、並び順の適用・保存用の `applyOrder` / `mergeOrder` |
 | `client/workspace-menu.tsx` | ワークスペースの「…」メニュー（名前変更・ピン留め・ラベル・パス／ブランチ名のコピー・アーカイブ） |
 | `client/remove-project.tsx` | プロジェクト削除の確認ダイアログ `RemoveProjectDialog`（`project.remove` RPC を呼ぶ） |
@@ -23,6 +24,7 @@ Paseo のサイドバービュー「mu5 Sidebar」を追加するプラグイン
 | `server/project-icon.ts` | Paseo のホームからカスタムアイコンを読み、data URI で返す |
 | `server/project-remove.ts` | 同梱の paseo CLI を `execFile` で実行して、プロジェクトを削除する |
 | `shared/preferences.ts` | 端末ごとの表示設定 `layoutPreferences` |
+| `shared/options.ts` | 端末ごとの機能スイッチ `sidebarOptions` |
 | `shared/project-icon.ts` | `project_icon.get` の RPC 定義 |
 | `shared/project-remove.ts` | `project.remove` の RPC 定義とプロジェクト ID の正規表現 |
 
@@ -46,6 +48,13 @@ Paseo のサイドバービュー「mu5 Sidebar」を追加するプラグイン
 - 保存は楽観的更新。`settings.save(next, revision)` の間は `optimistic` を出し、revision が進むか保存に失敗したら捨てる。
 - 子コンポーネントは `PrefsContext` から `prefs` と操作（`toggleCollapsed` / `saveProjectOrder` / `saveWorkspaceOrder` / `setHidden` / `openMenu` / `openRemove` / `forgetProject` / `setDragging`）を受け取る。
 
+### 機能スイッチ（`sidebarOptions`）
+
+- `defineSettings`、`id: "options"`、`scope: "device"`、`version: 1`（サーバー側の登録は不要）。`layoutPreferences` とは別の定義。
+  - `showHideButton`: 見出しの非表示ボタン（目のアイコン）を出すか。既定は `false`
+- 編集はプラグイン設定画面（`client/settings-screen.tsx`、`addSettingsScreen`）のスイッチ。保存失敗は画面に出す。
+- `DividedWorkspaces` が `useSettings(sidebarOptions)` で読み、`PrefsContext` の `showHideButton` として渡す。読み込み前は `false`。
+
 ### 並べ替え
 
 - `Reorderable` は各項目の高さだけを測り、位置は現在の順で高さを足して出す（react-native-web の onLayout は移動だけでは発火しないため）。
@@ -54,8 +63,8 @@ Paseo のサイドバービュー「mu5 Sidebar」を追加するプラグイン
 
 ### プロジェクトの非表示
 
-- 見出しの目のアイコン（ホバー時、またはタッチ用レイアウトでは常に表示）で `hidden` に追加する。
-- 一覧の一番下の「非表示のプロジェクト (N)」（既定で閉じている）から `hidden` を外して戻す。
+- 見出しの目のアイコン（ホバー時、またはタッチ用レイアウトでは常に表示）で `hidden` に追加する。このボタンは既定でオフで、プラグイン設定の「プロジェクトの非表示ボタンを表示」（`showHideButton`）をオンにしたときだけ出る。
+- 一覧の一番下の「非表示のプロジェクト (N)」（既定で閉じている。ボタンの設定に関係なく、非表示のプロジェクトがあれば出る）から `hidden` を外して戻す。
 - 非表示は Paseo からプロジェクトを消さない。プラグイン SDK にプロジェクトを削除・アーカイブする API が無いため（`docs/adr/0002-sidebar-hide-projects.md`）。削除は別の操作（下の「プロジェクトの削除」）。
 - 非表示のプロジェクトでも、ピン留めしたワークスペースは Pinned に残る。
 
