@@ -15,13 +15,14 @@ Paseo のサイドバービュー「mu5 Sidebar」を追加するプラグイン
 | `client/reorderable.tsx` | ドラッグで並べ替える縦リスト `Reorderable`（PanResponder 製）と、並び順の適用・保存用の `applyOrder` / `mergeOrder` |
 | `client/workspace-menu.tsx` | ワークスペースの「…」メニュー（名前変更・ピン留め・ラベル・パス／ブランチ名のコピー・アーカイブ） |
 | `client/remove-project.tsx` | プロジェクト削除の確認ダイアログ `RemoveProjectDialog`（`project.remove` RPC を呼ぶ） |
-| `client/project-icon.tsx` | プロジェクトアイコン。カスタムアイコンを RPC で取得し、無ければ頭文字を出す |
+| `client/project-icon.tsx` | プロジェクトアイコン。RPC で取得し、無ければ頭文字を出す |
 | `client/status-indicator.tsx` | ワークスペースの状態表示（実行中のスピナー、入力待ち・失敗・完了の色付きの点） |
 | `client/quick-workspace.ts` | フック `useQuickWorkspace`。見出しの `+` で、ワークスペースとエージェント・ターミナルを作って開く |
 | `client/chat-title.ts` | フック `useChatTitle`。名前が未設定のワークスペースに出す、最初のチャットのタイトル |
 | `client/errors.ts` | エラー文言の整形 `errorMessage` |
 | `client/web.ts` | アプリ内ルートへの遷移（プロジェクト設定を開く） |
-| `server/project-icon.ts` | Paseo のホームからカスタムアイコンを読み、data URI で返す |
+| `server/project-icon.ts` | `project_icon.get` のハンドラ。デーモンからプロジェクトを引き、カスタムアイコンは Paseo のホームから読み、無ければ `auto-icon.ts` に任せて data URI で返す |
+| `server/auto-icon.ts` | リポジトリ内のアイコン（`favicon.*`・`icon.png`・`logo.*` など）を Paseo と同じ規則で探す |
 | `server/project-remove.ts` | 同梱の paseo CLI を `execFile` で実行して、プロジェクトを削除する |
 | `shared/preferences.ts` | 端末ごとの表示設定 `layoutPreferences` |
 | `shared/options.ts` | 端末ごとの機能スイッチ `sidebarOptions` |
@@ -81,8 +82,10 @@ Paseo のサイドバービュー「mu5 Sidebar」を追加するプラグイン
 
 ### プロジェクトアイコン
 
-- クライアントは `project.iconRevision` が null でないときだけ `project_icon.get` を呼ぶ。react-query のキーは `["project-icon", hostId, projectId, iconRevision]` で、`staleTime: Infinity`。
-- サーバーは `<PASEO_HOME or ~/.paseo>/projects/icons/<sha256(projectId)>.bin` を読み、先頭のバイトから MIME を判定して data URI を返す。1 MiB を超えるもの、判定できないもの、ファイルが無いものは `{ uri: null }`。
+- クライアントは `iconRevision` の有無に関係なく `project_icon.get` を呼ぶ。`iconRevision` はアプリ側で `projectCustomIconRevision ?? projectIconRevision ?? null` として作られ、自動アイコンでは null になりうるため。react-query のキーは `["project-icon", hostId, projectId, iconRevision]` で、`staleTime: Infinity`。
+- サーバーはハンドラの `context.paseo.projects.list()` から `projectId` のプロジェクトを引く（RPC 1 回につき 1 回。ルートパスはクライアントから受け取らない）。無ければ `{ uri: null }`。
+  - `projectCustomIconRevision` があれば、`<PASEO_HOME or ~/.paseo>/projects/icons/<sha256(projectId)>.bin` を読み、先頭のバイトから MIME を判定して data URI を返す。1 MiB を超えるもの、判定できないもの、ファイルが無いものは `{ uri: null }`。
+  - 無ければ、`server/auto-icon.ts` が Paseo デーモンと同じ規則でリポジトリ内のアイコンを探す（`public` / `static` / `assets` などの優先ディレクトリ → `packages/*`・`apps/*` → ルート直下の順。ファイル名の優先順位、無視するディレクトリ、32 KiB 以下、正方形のみ、ICO は最大の PNG フレームを使う、といった規則も同じ）。見つけたファイルの realpath がプロジェクトのルートの外なら使わない。ルートが絶対パスでない場合も探さない。
 
 ### ワークスペースのメニュー
 
@@ -102,7 +105,7 @@ Paseo のサイドバービュー「mu5 Sidebar」を追加するプラグイン
 
 ## 4. 前提と制約
 
-- プロジェクトアイコンの保存場所は Paseo の公開 API ではない（`docs/adr/0003-project-icon-from-paseo-home.md`）。配置が変わると頭文字の表示に戻る。
+- プロジェクトアイコンの保存場所と、リポジトリ内のアイコンを探す規則（Paseo デーモンのロジックの複製）は、どちらも Paseo の公開 API ではない（`docs/adr/0003-project-icon-from-paseo-home.md`）。配置や規則が変わると、ずれた結果になるか頭文字の表示に戻る。
 - プロジェクト設定を開く処理もアプリのルートに依存する（Web では `history.pushState` + `popstate`、ネイティブでは `paseo://` のディープリンク）。ルートが変わると開けなくなる。
 - `+` で作るワークスペースはプロンプトなしで作るので、Paseo が最初のプロンプトから付ける自動命名は働かず、Paseo 側の名前はブランチ名などの既定のままになる。このビューでは最初のチャットのタイトルを表示名にして補っている。既定のサイドバーでは補われない。名前は「…」メニューで変更できる。
 - `+` は使わなくてもエージェントを 1 つ作り、権限モードなども直近のエージェントから引き継ぐ（`docs/adr/0004-quick-workspace-idle-agent.md`）。

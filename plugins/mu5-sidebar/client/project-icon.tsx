@@ -17,10 +17,10 @@ export function ProjectIcon({
   const getIcon = useRpc(projectIconRpc);
   const [failed, setFailed] = useState(false);
   const icon = useQuery({
-    // iconRevision changes when the user sets a new icon, which refetches it.
+    // iconRevision is null until Paseo reports one for automatic icons, so fetch regardless;
+    // it changes when the icon changes, which refetches.
     queryKey: ["project-icon", project.hostId, project.ref.id, project.iconRevision],
     queryFn: () => getIcon({ projectId: project.ref.id }),
-    enabled: project.iconRevision != null,
     staleTime: Infinity,
   });
   const uri = icon.data?.uri;

@@ -3,7 +3,9 @@ import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { RpcInput, RpcOutput } from "@getpaseo/plugin";
+import type { PluginHandlerContext } from "@getpaseo/plugin/server";
 import type { projectIconRpc } from "../shared/project-icon";
+import { findAutomaticIconUri } from "./auto-icon";
 
 const MAX_BYTES = 1024 * 1024;
 
@@ -25,21 +27,32 @@ function sniffMime(bytes: Buffer): string | null {
 }
 
 /**
- * Paseo stores custom project icons at `<home>/projects/icons/<sha256(projectId)>.bin`.
- * Not a public API: if the layout changes this returns null and the client shows a fallback.
+ * Custom icons: Paseo stores them at `<home>/projects/icons/<sha256(projectId)>.bin`.
+ * Otherwise the icon Paseo picks from the repository is found by `findAutomaticIconUri`.
+ * The project (root path, custom revision) is looked up on the daemon, never taken from the client.
+ * Neither source is a public API: if they change this returns null and the client shows a fallback.
  */
-export async function getProjectIcon({
-  projectId,
-}: RpcInput<typeof projectIconRpc>): Promise<RpcOutput<typeof projectIconRpc>> {
+export async function getProjectIcon(
+  { projectId }: RpcInput<typeof projectIconRpc>,
+  { paseo }: PluginHandlerContext,
+): Promise<RpcOutput<typeof projectIconRpc>> {
+  const { projects } = await paseo.projects.list();
+  const project = projects.find((p) => p.projectId === projectId);
+  if (!project) return { uri: null };
+  if (project.projectCustomIconRevision) return { uri: await readCustomIcon(projectId) };
+  return { uri: await findAutomaticIconUri(project.projectRootPath) };
+}
+
+async function readCustomIcon(projectId: string): Promise<string | null> {
   const file = join(paseoHome(), "projects", "icons", `${createHash("sha256").update(projectId).digest("hex")}.bin`);
   try {
     const bytes = await readFile(file);
-    if (bytes.length === 0 || bytes.length > MAX_BYTES) return { uri: null };
+    if (bytes.length === 0 || bytes.length > MAX_BYTES) return null;
     const mime = sniffMime(bytes);
-    if (!mime) return { uri: null };
-    return { uri: `data:${mime};base64,${bytes.toString("base64")}` };
+    if (!mime) return null;
+    return `data:${mime};base64,${bytes.toString("base64")}`;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") console.error(`project icon read failed: ${String(error)}`);
-    return { uri: null };
+    return null;
   }
 }

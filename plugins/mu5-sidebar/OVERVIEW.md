@@ -11,7 +11,7 @@ The plugin adds a sidebar view named "mu5 Sidebar". Select it in Settings > Side
 - Divider line between projects.
 - Workspaces indented under their project heading.
 - Pinned workspaces listed at the top.
-- Project icon (the custom icon set in Paseo, or the first letter of the project name).
+- Project icon (the custom icon set in Paseo, the icon Paseo picks automatically from the repository, or the first letter of the project name).
 - Workspace status: blue spinner while running, colored dot for needs input, failed, or finished.
 - Drag the grip (shown on hover, or always on touch layouts) to reorder projects, and workspaces within a project or the pinned list. The order is stored on this device.
 - A … button on each workspace (also right-click, or long press on touch) opens actions: rename, pin or unpin, labels, copy path, copy branch name, and archive (with confirmation). Mark as read or unread, open folder, and multi-select are not available to plugins.
@@ -21,4 +21,4 @@ The plugin adds a sidebar view named "mu5 Sidebar". Select it in Settings > Side
 - The eye button on a project heading (off by default; enable "Show project hide button" in the plugin settings; shown on hover, or always on touch layouts) hides the project from this view. Hidden projects are listed in a collapsed "Hidden projects" section at the bottom, where each can be shown again. Hiding does not remove the project from Paseo; the hidden list is stored on this device. Pinned workspaces of a hidden project stay in the pinned list.
 - The trash button on a project heading (or on a row of the hidden list) removes the project and its workspaces from Paseo after a confirmation. Files on disk are not changed. The plugin SDK has no API for this, so the server part runs the paseo CLI bundled with the app (`project ls` / `project delete`) on the daemon machine; it can only remove projects that belong to the host handling the request.
 
-The server part reads the custom project icon that Paseo stores in its home directory (`projects/icons`). This is not a public Paseo API; if the storage layout changes, the view shows the first letter instead. No data leaves the daemon machine.
+The server part reads the custom project icon that Paseo stores in its home directory (`projects/icons`), and for projects without one it looks for an icon file in the repository (for example `favicon.*`, `icon.png`, `logo.svg` in `public` or `assets`) using the same rules as the Paseo daemon. Neither is a public Paseo API; if they change, the view may differ from Paseo or show the first letter instead. No data leaves the daemon machine.
