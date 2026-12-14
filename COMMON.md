@@ -37,7 +37,8 @@ mu5dvlp の [Paseo](https://paseo.sh) プラグイン集。各プラグインは
 - import してよいのは `@getpaseo/plugin`（とその `/client` `/client/ui` `/server`）、`react`、`react-native`、`@tanstack/react-query`、`zod` だけ。`@getpaseo/client` など SDK が内部で使うパッケージは、`import type` でも直接 import しない。GitHub からのインストールは `node_modules` 無しでビルドされるため解決できず、インストールに失敗する（ローカルの `npm install` 済みフォルダでは通ってしまうので気づきにくい）。必要な型は `ReturnType` / `Parameters` で SDK の公開 API から導く。
 - 変更後は対象プラグインのフォルダで `npm run typecheck` を通す。
 - 動作確認は `paseo plugin install "$PWD"`（初回）/ `paseo plugin reload <plugin-id>`（2 回目以降）。
-- 普段使いのインストールは GitHub から（README の手順）。リポジトリは外付け SSD にあり、ローカルパスでインストールすると SSD を外したときに「Plugin manifest is missing」で読み込めなくなる。push 前の変更を試すときだけローカルパスに切り替える。
+- 普段使いのインストールは GitHub から（README の手順）。リポジトリは外付け SSD にあり、ローカルパスでインストールすると SSD を外したときに「Plugin manifest is missing」で読み込めなくなる。push 前の変更を試すときだけローカルパスに切り替える。試し終わったらすぐ GitHub からのインストールに戻す。新しいコミットの取り込みは `paseo plugin update <plugin-id> --yes`（`reload` では取り込めない）。
+- 切り替えで `paseo plugin remove <plugin-id>` を使うと、ホストに保存した設定（`~/.paseo/plugin-settings/<plugin-id>/`）も消える。先にコピーしておき、入れ直したら戻して `paseo plugin reload <plugin-id>` する（`docs/history/2026-12-14-plugin-remove-wiped-settings-again.md`）。
 - サーバー側でコマンドを実行するときはシェルを通さず、引数配列で渡す。ユーザー入力やリポジトリ由来の文字列はオプションとして解釈されないよう検証する。
 - Paseo の公開 API に無いもの（Paseo のホームディレクトリ内のファイル、アプリのルートなど）に頼る場合は、壊れたときのフォールバックを用意し、`docs/adr/` に記録する。
 
@@ -48,6 +49,8 @@ mu5dvlp の [Paseo](https://paseo.sh) プラグイン集。各プラグインは
 - `plugins/<name>/CLAUDE.md`: 詳細なプログラム設計・ファイルの役割・データの流れ・変更時の注意。
 - `docs/adr/`: アーキテクチャ上の決定事項（Architecture Decision Record）。書式は `docs/adr/README.md`。
 - `docs/history/`: 開発中の記録。ツールや SDK が想定と違う仕様だった、バグに遭遇した、など。書式は `docs/history/README.md`。
+- トラブル（想定と違う挙動、設定やデータが消えた、エージェントの作業ミスなど）が起きたら、その作業の中で `docs/history/` に記録する。エージェント個別のメモリ（Claude のメモリなど）に書くだけでは済ませない。他のエージェントからは見えないため。手順や規約を変えるべきなら、このファイルや README も同じ変更で直す。
+- 設定やデータを消しうる操作（`paseo plugin remove` など）の前に、`docs/history/` に同じ操作の記録が無いか確認する。
 - `docs/experiments/`: 改善サイクルの記録。ボトルネックと原因 → 仮説と実験計画 → 実験 → 可能な限り定量評価 → 採用 / 不採用。書式は `docs/experiments/README.md`。
 - モデル別の情報は `CLAUDE.md` / `AGENTS.md` に書き、共通内容はこのファイルに置いて重複させない。
 - コードを変えたら、関連するドキュメント（README / OVERVIEW / プラグインの CLAUDE.md / ADR）も同じ変更で更新する。
