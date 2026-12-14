@@ -6,11 +6,16 @@ const FIELD = "\x1f";
 const RECORD = "\x1e";
 const FORMAT = ["%H", "%P", "%D", "%an", "%ae", "%at", "%s"].join("%x1f") + "%x1e";
 
-async function git(cwd: string, args: string[]): Promise<string> {
+export async function git(
+  cwd: string,
+  args: string[],
+  options: { timeout?: number; env?: Record<string, string | undefined> } = {},
+): Promise<string> {
   const { stdout } = await execCommand("git", ["-c", "color.ui=never", ...args], {
     cwd,
     maxBuffer: 64 * 1024 * 1024,
-    timeout: 20_000,
+    timeout: options.timeout ?? 20_000,
+    ...(options.env ? { env: options.env } : {}),
   });
   return stdout;
 }

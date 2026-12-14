@@ -2,7 +2,7 @@
 
 ## 1. 概要
 
-ワークスペースの Git コミットグラフ (`git log --graph` 相当) を Paseo のパネルに表示するプラグイン。`git` はデーモン側で実行し、レーン配置と描画はクライアントが行う。表示するブランチはツールバーのブランチボタンから選べ、選択はプロジェクトごとに保存される。プラグイン ID は `paseo-git-graph`、要求 Paseo は `>=0.19.2`。
+ワークスペースの Git コミットグラフ (`git log --graph` 相当) を Paseo のパネルに表示し、コミット行の右クリック (web / デスクトップ) または長押し (モバイル) のコンテキストメニューからタグの作成・削除・push とコミットハッシュのコピーができるプラグイン。`git` はデーモン側で実行し、レーン配置と描画はクライアントが行う。リポジトリへ書き込む判断は `docs/adr/0006-git-graph-write-operations.md` に記録する。表示するブランチはツールバーのブランチボタンから選べ、選択はプロジェクトごとに保存される。プラグイン ID は `paseo-git-graph`、要求 Paseo は `>=0.19.2`。
 
 Paseo への登場箇所 (`index.client.tsx`):
 
@@ -17,9 +17,13 @@ Paseo への登場箇所 (`index.client.tsx`):
 | `paseo-plugin.json` | プラグイン ID・名前・Paseo バージョン要件 |
 | `package.json` | 配布対象 (`files`)、`typecheck` (`tsc --noEmit`)、依存 (`@getpaseo/plugin` 0.19.2 ほか) |
 | `index.client.tsx` | クライアント入口。パネル、Command Center 項目、ヘッダーボタンを登録し、解除関数を返す |
-| `index.server.ts` | サーバー入口。`branchSettings` を `registerSettings` で登録し、`git-graph.log` と `git-graph.branches` のハンドラを登録する |
-| `shared/git.ts` | RPC 契約 (`gitLogRpc` / `gitBranchesRpc`)、zod スキーマ、ブランチ選択の設定 (`branchSettings`)、`DEFAULT_SELECTION`、`DEFAULT_LIMIT` |
-| `server/git.ts` | git 実行のラッパー、`git log` の出力パース (`parseLog`)、ブランチ一覧 (`listBranches`)、`readLog` / `readBranches` |
+| `index.server.ts` | サーバー入口。`branchSettings` を `registerSettings` で登録し、`git-graph.log` / `git-graph.branches` / `git-graph.tag.create` / `git-graph.tag.delete` / `git-graph.tag.push` のハンドラを登録する |
+| `shared/git.ts` | RPC 契約 (`gitLogRpc` / `gitBranchesRpc` / `createTagRpc` / `deleteTagRpc` / `pushTagRpc`)、zod スキーマ、ブランチ選択の設定 (`branchSettings`)、`DEFAULT_SELECTION`、`DEFAULT_LIMIT` |
+| `server/git.ts` | git 実行のラッパー (`git`、`timeout` / `env` を任意指定できる)、`git log` の出力パース (`parseLog`)、ブランチ一覧 (`listBranches`)、`readLog` / `readBranches` |
+| `server/tags.ts` | タグ操作 (`createTag` / `deleteTag` / `pushTag`)、入力検証、認証情報のマスク (`redact`) |
+| `client/ContextMenu.tsx` | 汎用コンテキストメニュー (`MenuEntry` = item / header / separator)。パネル全面の透明な背景と、位置調整つきのメニュー |
+| `client/TagDialogs.tsx` | タグの作成・削除・push のダイアログ (SDK の `Modal`、`useMutation`) |
+| `client/web.ts` | 右クリック用の `contextMenuProps`。web 以外では空オブジェクト |
 | `client/layout.ts` | レーン (列) 割り当て `layoutGraph` |
 | `client/GitGraphPanel.tsx` | パネル UI。行描画 (React Native の View で線を描く)、詳細表示、ツールバー、react-query、設定の読み書き |
 | `client/BranchPicker.tsx` | 表示ブランチの選択 UI (モードのチップ、絞り込み入力、チェックボックス一覧) と `selectionLabel` |
@@ -33,6 +37,9 @@ Paseo への登場箇所 (`index.client.tsx`):
   - 成功: `{ ok: true, head: string|null, branch: string|null, remotes: string[], commits: Commit[], hasMore, missingRefs: string[], fellBackToHead }`
   - 失敗: `{ ok: false, error }`
 - `git-graph.branches`: 入力 `{ directory }`、出力 `{ ok: true, branches: Branch[] }` または `{ ok: false, error }`。
+- `git-graph.tag.create`: 入力 `{ directory, commit (64 文字以下), name (1〜255), message (10000 文字以下、既定 ""), pushTo (255 文字以下 | null、既定 null) }`。出力は `{ ok: true, pushError: string|null }` または `{ ok: false, error }`。`pushError` はタグは作れたが push に失敗したとき。
+- `git-graph.tag.delete`: 入力 `{ directory, name, remote: string|null (既定 null) }`。出力 `{ ok: true }` または `{ ok: false, error }`。
+- `git-graph.tag.push`: 入力 `{ directory, name, remote }`。出力は delete と同じ。
 - `Commit` = `{ hash, parents[], refs[], author, email, timestamp (秒), subject }`。
 - `Branch` = `{ ref (refs/heads/... など完全名), name (短縮名), kind: "local"|"remote", current, upstream: string|null }`。
 - `BranchSelection` = `{ mode: "all"|"head"|"custom", refs: string[] }`。`refs` は各 1024 文字以下、最大 1000 件、既定 `[]`。
@@ -79,6 +86,30 @@ Paseo への登場箇所 (`index.client.tsx`):
 - ブランチ一覧: キー `["git-graph-branches", directory]`。ピッカーを開いている間だけ有効、フォーカス復帰で再取得。定期取得はしない。
 - 件数: `limit` は 300 (`DEFAULT_LIMIT`) から始まり、「さらに読み込む」で倍にして 5000 まで。`limit` はクエリキーに入るので変更ごとに再取得する。`directory` が変わっても `limit` はリセットしない (同じパネル内の state)。購読 (subscription) は使っていない。
 
+### タグ操作 (`server/tags.ts`)
+
+クライアント入力はすべて信頼しない。検証は次の順で、何かを作る・消す前にすべて終える。
+
+1. リポジトリ: `rev-parse --is-inside-work-tree` (`readLog` と同じ日本語エラー)。
+2. コミット (create のみ): `/^[0-9a-f]{40}$|^[0-9a-f]{64}$/` に一致し、`rev-parse --verify --quiet --end-of-options <hash>^{commit}` が成功すること。
+3. タグ名: 先頭が `-` でなく、`git check-ref-format refs/tags/<name>` が成功すること (`check-ref-format` は先頭 `-` を通すので自前で弾く)。エラーは「タグ名「…」は使えません。」。
+4. リモート (指定時): `git remote` が出力する名前のどれかと完全一致し、先頭が `-` でないこと。
+5. 存在: `show-ref --verify --quiet refs/tags/<name>`。create は既存ならエラー、delete / push は無ければエラー。
+
+実行する git:
+
+- create: `message.trim()` が空なら軽量 `tag --end-of-options <name> <commit>`、あれば注釈付き `tag -a -m <message> --end-of-options <name> <commit>`。`pushTo` があれば続けて `push --end-of-options <remote> refs/tags/<n>:refs/tags/<n>`。push の失敗は `{ ok: true, pushError }` で返し、ローカルのタグは残す。
+- delete: リモート指定があれば先に `push --end-of-options <remote> :refs/tags/<n>`。失敗したら「リモート (origin) からの削除に失敗しました: …」を返し、ローカルは消さない。成功後に `tag -d --end-of-options <name>`。
+- push: 上と同じ push。
+
+push は環境変数 `GIT_TERMINAL_PROMPT=0` とタイムアウト 60 秒で実行する。`execCommand` の `env` は継承ではなく置き換えなので `{ ...process.env, GIT_TERMINAL_PROMPT: "0" }` を渡す。エラー文は子プロセスの `stderr` (trim) を優先し、返す前・ログに出す前に URL の認証情報を `scheme://***@` にマスクする (`redact`)。
+
+### コンテキストメニュー (クライアント)
+
+- `CommitRow` の `Pressable` に `onLongPress` と `contextMenuProps` (web の `onContextMenu`) を付け、`GitGraphPanel` の `openMenu` がルート View の `measureInWindow` でパネル内座標に直して `menu` state を設定する。
+- メニュー項目: 「コミット abc1234」見出し、「タグを作成…」、「コミットハッシュをコピー」。コミット上のタグごとに区切り線、「タグ <name>」見出し、「リモートに push…」(リモートがあるときだけ)、「削除…」。
+- ダイアログ結果は `onDone(message, variant)` でトースト表示し、`["git-graph", directory]` のクエリを無効化して再取得する。`directory` が変わるとメニューを閉じる。
+
 ## 4. 前提と制約
 
 - `git` がデーモン側の PATH にあること。無ければ `rev-parse` が失敗し、Git リポジトリではないときと同じエラー文になる。
@@ -86,7 +117,8 @@ Paseo への登場箇所 (`index.client.tsx`):
 - `custom` 選択ではタグを含めない (`--tags` は `all` のときだけ)。`head` も同様。
 - 大きなリポジトリでは、`--max-count` の 5001 件まで、タイムアウト 20 秒、出力 64MB が上限。`--date-order` のため全体の走査コストはリポジトリ規模に依存する。
 - 描画は FlatList (`initialNumToRender` 40、`windowSize` 11)。行高は固定 26px。
-- リポジトリは読み取りのみ。実行するのは `log` / `for-each-ref` / `rev-parse` / `symbolic-ref` / `remote`。
+- 読み取りに加えて、タグ操作のために書き込みも行う (`docs/adr/0006-git-graph-write-operations.md`)。実行するのは `log` / `for-each-ref` / `rev-parse` / `symbolic-ref` / `remote` / `tag` / `tag -d` / `push` / `check-ref-format` / `show-ref`。
+- push はデーモンのホストの git の認証情報を使う。プロンプトは出さず、認証が必要で通らなければ失敗として返す。
 - 設定の保存先はデーモンのホスト (scope `host`)。別ホストのデーモンには引き継がれない。
 
 ## 5. 変更時の注意
@@ -97,7 +129,8 @@ Paseo への登場箇所 (`index.client.tsx`):
 - `server.registerSettings(branchSettings)` を外さない。外すとクライアントの `useSettings` が `ready` にならず、ブランチの選択が保存されない。
 - 設定スキーマ (`branchSettings`) の形を変えるときは `version` を上げ、移行処理を検討する。現状は version 1 で migrate は無い。キー `repos` / id `branches` を変えると保存済みの選択が失われる。
 - `selection` は `git-graph` のクエリキーに入っている。選択の形を変えると別キャッシュになる。ブランチ一覧キーを変えるなら `GitGraphPanel.tsx` だけを直せばよい。
-- RPC 名は `git-graph.log` / `git-graph.branches`。変更時は `shared/git.ts` と `index.server.ts`、クライアントの `useRpc` を揃える。
+- タグ操作の検証 (リポジトリ → コミット → タグ名 → リモート → 存在) と `--end-of-options` を外さない。クライアント入力をコマンド文字列に連結しない。エラー文・ログの `redact` も外さない。
+- RPC 名は `git-graph.log` / `git-graph.branches` / `git-graph.tag.create` / `git-graph.tag.delete` / `git-graph.tag.push`。変更時は `shared/git.ts` と `index.server.ts`、クライアントの `useRpc` を揃える。
 - `limit` の上限 5000 は `shared/git.ts` (スキーマ) と `GitGraphPanel.tsx` (`Math.min(.., 5000)`) の 2 か所にある。
 - 配布物は `package.json` の `files` に列挙されたものだけ。ファイルを足したら `files` も更新する (`client/` などはディレクトリ単位で含まれる)。
 - 確認は `npm run typecheck`。反映は `paseo plugin reload paseo-git-graph`。

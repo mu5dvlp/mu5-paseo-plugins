@@ -85,3 +85,47 @@ export const gitLogRpc = defineRpc({
 });
 
 export const DEFAULT_LIMIT = 300;
+
+const okOnly = z.discriminatedUnion("ok", [
+  z.object({ ok: z.literal(true) }),
+  z.object({ ok: z.literal(false), error: z.string() }),
+]);
+
+export const createTagRpc = defineRpc({
+  name: "git-graph.tag.create",
+  input: z.object({
+    directory: z.string(),
+    commit: z.string().max(64),
+    name: z.string().min(1).max(255),
+    /** Non-empty makes an annotated tag; empty makes a lightweight tag. */
+    message: z.string().max(10000).default(""),
+    /** Remote to push the new tag to, or null to keep it local. */
+    pushTo: z.string().max(255).nullable().default(null),
+  }),
+  output: z.discriminatedUnion("ok", [
+    /** pushError is set when the tag was created but the push failed. */
+    z.object({ ok: z.literal(true), pushError: z.string().nullable() }),
+    z.object({ ok: z.literal(false), error: z.string() }),
+  ]),
+});
+
+export const deleteTagRpc = defineRpc({
+  name: "git-graph.tag.delete",
+  input: z.object({
+    directory: z.string(),
+    name: z.string().min(1).max(255),
+    /** Remote to delete the tag from first, or null for a local-only delete. */
+    remote: z.string().max(255).nullable().default(null),
+  }),
+  output: okOnly,
+});
+
+export const pushTagRpc = defineRpc({
+  name: "git-graph.tag.push",
+  input: z.object({
+    directory: z.string(),
+    name: z.string().min(1).max(255),
+    remote: z.string().min(1).max(255),
+  }),
+  output: okOnly,
+});

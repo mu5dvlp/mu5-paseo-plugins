@@ -4,8 +4,9 @@ import {
   useSettings,
   useWorkspace,
 } from "@getpaseo/plugin/client";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { memo, useCallback, useMemo, useState } from "react";
+import { copyText, useToast } from "@getpaseo/plugin/client/ui";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, FlatList, Pressable, Text, View } from "react-native";
 import {
   type BranchSelection,
@@ -17,7 +18,10 @@ import {
   gitLogRpc,
 } from "../shared/git";
 import { BranchPicker, selectionLabel } from "./BranchPicker";
+import { ContextMenu, type MenuEntry } from "./ContextMenu";
+import { CreateTagDialog, DeleteTagDialog, PushTagDialog } from "./TagDialogs";
 import { type GraphRow, layoutGraph } from "./layout";
+import { contextMenuProps } from "./web";
 
 const ROW_HEIGHT = 26;
 const LANE_WIDTH = 14;
@@ -193,8 +197,15 @@ interface RowProps {
   isHead: boolean;
   remotes: string[];
   selected: boolean;
+  menuOpen: boolean;
   now: number;
   onSelect: (hash: string) => void;
+  onOpenMenu: (commit: Commit, point: MenuPoint) => void;
+}
+
+interface MenuPoint {
+  pageX: number;
+  pageY: number;
 }
 
 const CommitRow = memo(function CommitRow({
@@ -205,8 +216,10 @@ const CommitRow = memo(function CommitRow({
   isHead,
   remotes,
   selected,
+  menuOpen,
   now,
   onSelect,
+  onOpenMenu,
 }: RowProps) {
   const { commit } = row;
   const labels = classifyRefs(commit.refs, remotes);
@@ -216,6 +229,10 @@ const CommitRow = memo(function CommitRow({
         accessibilityRole="button"
         accessibilityLabel={`コミット ${commit.hash.slice(0, 7)} ${commit.subject}`}
         onPress={() => onSelect(commit.hash)}
+        onLongPress={(event) =>
+          onOpenMenu(commit, { pageX: event.nativeEvent.pageX, pageY: event.nativeEvent.pageY })
+        }
+        {...contextMenuProps((point) => onOpenMenu(commit, point))}
         style={({ hovered, pressed }: { hovered?: boolean; pressed: boolean }) => ({
           flexDirection: "row",
           alignItems: "center",
@@ -223,7 +240,9 @@ const CommitRow = memo(function CommitRow({
           paddingHorizontal: 8,
           backgroundColor: selected
             ? colors.surface2
-            : pressed || hovered
+            : menuOpen
+              ? colors.surface1
+              : pressed || hovered
               ? colors.surface1
               : "transparent",
         })}
@@ -368,6 +387,19 @@ export function GitGraphPanel({ theme, layout, workspaceId, tab }: PluginWorkspa
   const [limit, setLimit] = useState(DEFAULT_LIMIT);
   const [selected, setSelected] = useState<string | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const rootRef = useRef<View>(null);
+  const [menu, setMenu] = useState<{
+    commit: Commit;
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  } | null>(null);
+  const [dialog, setDialog] = useState<
+    { kind: "create"; commit: Commit } | { kind: "delete"; name: string } | { kind: "push"; name: string } | null
+  >(null);
+  const queryClient = useQueryClient();
+  const toast = useToast();
   const readLog = useRpc(gitLogRpc);
   const readBranches = useRpc(gitBranchesRpc);
   const settings = useSettings(branchSettings);
@@ -427,6 +459,79 @@ export function GitGraphPanel({ theme, layout, workspaceId, tab }: PluginWorkspa
   const lanes = Math.min(graph.maxWidth, layout.compact ? 6 : 16);
   const now = query.dataUpdatedAt || Date.now();
 
+  useEffect(() => {
+    setMenu(null);
+  }, [directory]);
+
+  const openMenu = useCallback((commit: Commit, { pageX, pageY }: MenuPoint) => {
+    rootRef.current?.measureInWindow((x, y, width, height) =>
+      setMenu({ commit, x: pageX - x, y: pageY - y, width, height }),
+    );
+  }, []);
+  const closeMenu = useCallback(() => setMenu(null), []);
+
+  const menuEntries = useMemo((): MenuEntry[] => {
+    if (!menu) return [];
+    const { commit } = menu;
+    const short = commit.hash.slice(0, 7);
+    const remotes = data?.remotes ?? [];
+    const entries: MenuEntry[] = [
+      { kind: "header", key: "commit", label: `コミット ${short}` },
+      {
+        kind: "item",
+        key: "create-tag",
+        label: "タグを作成…",
+        icon: "Tag",
+        onPress: () => setDialog({ kind: "create", commit }),
+      },
+      {
+        kind: "item",
+        key: "copy-hash",
+        label: "コミットハッシュをコピー",
+        icon: "Copy",
+        onPress: () => {
+          copyText(commit.hash).then(
+            () => toast.show("コミットハッシュをコピーしました", { variant: "success" }),
+            () => toast.show("コピーできませんでした", { variant: "error" }),
+          );
+        },
+      },
+    ];
+    for (const label of classifyRefs(commit.refs, remotes)) {
+      if (label.kind !== "tag") continue;
+      const name = label.name;
+      entries.push({ kind: "separator", key: `sep-${name}` }, { kind: "header", key: `tag-${name}`, label: `タグ ${name}` });
+      if (remotes.length > 0) {
+        entries.push({
+          kind: "item",
+          key: `push-${name}`,
+          label: "リモートに push…",
+          icon: "Upload",
+          onPress: () => setDialog({ kind: "push", name }),
+        });
+      }
+      entries.push({
+        kind: "item",
+        key: `delete-${name}`,
+        label: "削除…",
+        icon: "Trash2",
+        destructive: true,
+        onPress: () => setDialog({ kind: "delete", name }),
+      });
+    }
+    return entries;
+  }, [menu, data?.remotes, toast]);
+
+  const closeDialog = useCallback(() => setDialog(null), []);
+  const onDialogDone = useCallback(
+    (text: string, variant: "success" | "error") => {
+      toast.show(text, { variant });
+      setDialog(null);
+      void queryClient.invalidateQueries({ queryKey: ["git-graph", directory] });
+    },
+    [toast, queryClient, directory],
+  );
+
   const togglePicker = useCallback(() => setPickerOpen((open) => !open), []);
   const onSelect = useCallback(
     (hash: string) => setSelected((current) => (current === hash ? null : hash)),
@@ -450,7 +555,7 @@ export function GitGraphPanel({ theme, layout, workspaceId, tab }: PluginWorkspa
       <FlatList
         data={graph.rows}
         keyExtractor={(row) => row.commit.hash}
-        extraData={`${selected}|${lanes}|${now}`}
+        extraData={`${selected}|${lanes}|${now}|${menu?.commit.hash ?? ""}`}
         initialNumToRender={40}
         windowSize={11}
         renderItem={({ item }) => (
@@ -462,8 +567,10 @@ export function GitGraphPanel({ theme, layout, workspaceId, tab }: PluginWorkspa
             isHead={item.commit.hash === data?.head}
             remotes={data?.remotes ?? []}
             selected={item.commit.hash === selected}
+            menuOpen={item.commit.hash === menu?.commit.hash}
             now={now}
             onSelect={onSelect}
+            onOpenMenu={openMenu}
           />
         )}
         ListFooterComponent={
@@ -481,7 +588,7 @@ export function GitGraphPanel({ theme, layout, workspaceId, tab }: PluginWorkspa
     );
 
   return (
-    <View style={{ flex: 1, backgroundColor: colors.surface0 }}>
+    <View ref={rootRef} style={{ flex: 1, backgroundColor: colors.surface0 }}>
       <View
         style={{
           flexDirection: "row",
@@ -547,6 +654,45 @@ export function GitGraphPanel({ theme, layout, workspaceId, tab }: PluginWorkspa
         </Text>
       ) : null}
       {body}
+      {menu ? (
+        <ContextMenu
+          anchor={{ x: menu.x, y: menu.y }}
+          bounds={{ width: menu.width, height: menu.height }}
+          entries={menuEntries}
+          colors={colors}
+          onClose={closeMenu}
+        />
+      ) : null}
+      {dialog && directory
+        ? dialog.kind === "create" ? (
+            <CreateTagDialog
+              directory={directory}
+              commit={dialog.commit}
+              remotes={data?.remotes ?? []}
+              colors={colors}
+              onClose={closeDialog}
+              onDone={onDialogDone}
+            />
+          ) : dialog.kind === "delete" ? (
+            <DeleteTagDialog
+              directory={directory}
+              name={dialog.name}
+              remotes={data?.remotes ?? []}
+              colors={colors}
+              onClose={closeDialog}
+              onDone={onDialogDone}
+            />
+          ) : (
+            <PushTagDialog
+              directory={directory}
+              name={dialog.name}
+              remotes={data?.remotes ?? []}
+              colors={colors}
+              onClose={closeDialog}
+              onDone={onDialogDone}
+            />
+          )
+        : null}
     </View>
   );
 }

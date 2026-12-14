@@ -23,14 +23,28 @@
 「更新」で再取得できます（10 秒ごとと、フォーカス復帰時にも自動更新）。
 コミット行をタップすると詳細（フルハッシュ・作成者・日時・親・参照）を表示します。
 
+## コミット行のメニュー
+
+コミット行を右クリック（web / デスクトップ）または長押し（モバイル）するとメニューが開きます。
+
+- 「タグを作成…」: タグ名を入力します。メッセージを入れると注釈付きタグ、空なら軽量タグです。リモートがあれば「作成後にリモートへ push」も選べます（リモートが複数あるときは送り先も選択）。
+- 「コミットハッシュをコピー」
+- そのコミットにタグがあれば、タグごとに「リモートに push…」と「削除…」が出ます。削除は「リモートからも削除」を選ぶと、リモートを先に消してからローカルを消します。リモートの削除に失敗したときはローカルを消しません。
+
+push は Paseo のデーモンが動いているマシンの git の認証情報で実行します。認証を求められる場合は入力待ちにならず失敗します。
+
 ## 構成
 
 ```
-shared/git.ts             RPC 契約 (git-graph.log / git-graph.branches) とブランチ選択の設定
+shared/git.ts             RPC 契約（ログ・ブランチ・タグ作成/削除/push）とブランチ選択の設定
 server/git.ts             git log・git for-each-ref の実行とパース（デーモン側）
+server/tags.ts            タグの作成・削除・push（入力検証つき）
 client/layout.ts          レーン（列）割り当てアルゴリズム
 client/GitGraphPanel.tsx  パネル UI（React Native View で線を描画）
 client/BranchPicker.tsx   表示ブランチの選択 UI
+client/ContextMenu.tsx    コミット行のコンテキストメニュー
+client/TagDialogs.tsx     タグ作成・削除・push のダイアログ
+client/web.ts             右クリックの受け取り（web のみ）
 index.client.tsx          パネル、ヘッダーボタン、Command Center 項目の登録
 index.server.ts           RPC ハンドラ登録
 ```

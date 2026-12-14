@@ -1,6 +1,14 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { readBranches, readLog } from "./server/git";
-import { branchSettings, gitBranchesRpc, gitLogRpc } from "./shared/git";
+import { createTag, deleteTag, pushTag } from "./server/tags";
+import {
+  branchSettings,
+  createTagRpc,
+  deleteTagRpc,
+  gitBranchesRpc,
+  gitLogRpc,
+  pushTagRpc,
+} from "./shared/git";
 
 export default function contribute(server: PluginServerContext) {
   // Host-scoped settings are persisted by the daemon only when registered here; without it the
@@ -8,5 +16,8 @@ export default function contribute(server: PluginServerContext) {
   server.registerSettings(branchSettings);
   server.handle(gitLogRpc, readLog);
   server.handle(gitBranchesRpc, readBranches);
+  server.handle(createTagRpc, createTag);
+  server.handle(deleteTagRpc, deleteTag);
+  server.handle(pushTagRpc, pushTag);
   return () => {};
 }
