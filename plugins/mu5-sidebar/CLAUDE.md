@@ -11,7 +11,7 @@ Paseo のサイドバービュー「mu5 Sidebar」を追加するプラグイン
 | `index.client.tsx` | `client.addSidebarView` で `divided-workspaces`、`client.addSettingsScreen` で設定画面を登録する |
 | `index.server.ts` | `project_icon.get` と `project.remove` の RPC ハンドラを登録する |
 | `client/divided-workspaces.tsx` | ビュー本体。Pinned、プロジェクトの見出しとワークスペース行、非表示のプロジェクト一覧、設定の読み書き |
-| `client/settings-screen.tsx` | プラグイン設定画面 `SettingsScreen`（非表示ボタンのスイッチ） |
+| `client/settings-screen.tsx` | プラグイン設定画面 `SettingsScreen`（非表示ボタンのスイッチ、長い名前の表示方法） |
 | `client/reorderable.tsx` | ドラッグで並べ替える縦リスト `Reorderable`（PanResponder 製）と、並び順の適用・保存用の `applyOrder` / `mergeOrder` |
 | `client/workspace-menu.tsx` | ワークスペースの「…」メニュー（名前変更・ピン留め・ラベル・パス／ブランチ名のコピー・アーカイブ） |
 | `client/remove-project.tsx` | プロジェクト削除の確認ダイアログ `RemoveProjectDialog`（`project.remove` RPC を呼ぶ） |
@@ -53,8 +53,9 @@ Paseo のサイドバービュー「mu5 Sidebar」を追加するプラグイン
 
 - `defineSettings`、`id: "options"`、`scope: "device"`、`version: 1`（サーバー側の登録は不要）。`layoutPreferences` とは別の定義。
   - `showHideButton`: 見出しの非表示ボタン（目のアイコン）を出すか。既定は `false`
+  - `textOverflow`: 長い名前を `"truncate"`（1 行で切り詰め、既定）か `"wrap"`（折り返し）で出すか。プロジェクト名・ワークスペース名とその下の詳細（ブランチ名など）・非表示一覧の名前に効く
 - 編集はプラグイン設定画面（`client/settings-screen.tsx`、`addSettingsScreen`）のスイッチ。保存失敗は画面に出す。
-- `DividedWorkspaces` が `useSettings(sidebarOptions)` で読み、`PrefsContext` の `showHideButton` として渡す。読み込み前は `false`。
+- `DividedWorkspaces` が `useSettings(sidebarOptions)` で読み、`PrefsContext` の `showHideButton` と `nameLines`（`numberOfLines` に渡す値。切り詰めは `1`、折り返しは `undefined`）として渡す。読み込み前は `false` と `1`。
 
 ### 並べ替え
 

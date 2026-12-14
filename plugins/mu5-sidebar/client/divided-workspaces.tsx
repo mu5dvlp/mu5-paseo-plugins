@@ -45,6 +45,8 @@ interface Prefs {
 interface PrefsApi {
   prefs: Prefs;
   showHideButton: boolean;
+  /** `numberOfLines` for names: 1 truncates with an ellipsis, undefined wraps. */
+  nameLines: 1 | undefined;
   toggleCollapsed(key: string): void;
   saveProjectOrder(keys: string[]): void;
   saveWorkspaceOrder(group: string, keys: string[]): void;
@@ -126,7 +128,7 @@ function WorkspaceRow({
 }) {
   const workspace = useWorkspace(reference);
   const chatTitle = useChatTitle(reference);
-  const { openMenu } = usePrefs();
+  const { openMenu, nameLines } = usePrefs();
   const [hovered, setHovered] = useState(false);
   const onMenu = useCallback(() => openMenu(reference), [openMenu, reference]);
   // Right-click on web/desktop. react-native-web forwards onContextMenu; native types omit it.
@@ -185,11 +187,11 @@ function WorkspaceRow({
       >
         <StatusIndicator indicator={workspace.indicator} theme={view.theme} />
         <View style={styles.body}>
-          <Text numberOfLines={1} style={styles.title}>
+          <Text numberOfLines={nameLines} style={styles.title}>
             {title}
           </Text>
           {detail ? (
-            <Text numberOfLines={1} style={styles.detail}>
+            <Text numberOfLines={nameLines} style={styles.detail}>
               {detail}
             </Text>
           ) : null}
@@ -273,7 +275,7 @@ function ProjectSection({
   first: boolean;
   handle: DragHandle;
 }) {
-  const { prefs, showHideButton, toggleCollapsed, setHidden, openRemove } = usePrefs();
+  const { prefs, showHideButton, nameLines, toggleCollapsed, setHidden, openRemove } = usePrefs();
   const collapsed = prefs.collapsed.includes(reference.key);
   const [hovered, setHovered] = useState(false);
   const project = useProject(reference);
@@ -344,7 +346,7 @@ function ProjectSection({
         >
           <Icon name={collapsed ? "ChevronRight" : "ChevronDown"} size={CHEVRON_SIZE} color={view.theme.colors.foregroundMuted} />
           <ProjectIcon project={project} theme={view.theme} />
-          <Text numberOfLines={1} style={styles.name}>
+          <Text numberOfLines={nameLines} style={styles.name}>
             {project.displayName}
           </Text>
           {collapsed && workspaces.length ? <Text style={styles.count}>{workspaces.length}</Text> : null}
@@ -416,7 +418,7 @@ function ProjectSection({
 }
 
 function HiddenProjectRow({ reference, view }: { reference: ProjectRef; view: ViewProps }) {
-  const { setHidden, openRemove } = usePrefs();
+  const { setHidden, openRemove, nameLines } = usePrefs();
   const project = useProject(reference);
   const onRemove = useCallback(() => openRemove(reference), [openRemove, reference]);
   const onShow = useCallback(() => setHidden(reference.key, false), [setHidden, reference.key]);
@@ -436,7 +438,7 @@ function HiddenProjectRow({ reference, view }: { reference: ProjectRef; view: Vi
       <View style={{ opacity: 0.6 }}>
         <ProjectIcon project={project} theme={view.theme} />
       </View>
-      <Text numberOfLines={1} style={{ flex: 1, color: view.theme.colors.foregroundMuted, fontSize: 12 }}>
+      <Text numberOfLines={nameLines} style={{ flex: 1, color: view.theme.colors.foregroundMuted, fontSize: 12 }}>
         {project.displayName}
       </Text>
       <Pressable
@@ -494,6 +496,7 @@ export function DividedWorkspaces(view: ViewProps) {
   const settings = useSettings(layoutPreferences);
   const options = useSettings(sidebarOptions);
   const showHideButton = options.status === "ready" && options.values.showHideButton;
+  const nameLines = options.status === "ready" && options.values.textOverflow === "wrap" ? undefined : 1;
   const [dragging, setDragging] = useState(false);
   const [menuFor, setMenuFor] = useState<WorkspaceRef | null>(null);
   const closeMenu = useCallback(() => setMenuFor(null), []);
@@ -531,6 +534,7 @@ export function DividedWorkspaces(view: ViewProps) {
     () => ({
       prefs,
       showHideButton,
+      nameLines,
       setDragging,
       openMenu: setMenuFor,
       openRemove: setRemoveFor,
@@ -558,7 +562,7 @@ export function DividedWorkspaces(view: ViewProps) {
           workspaceOrder: { ...c.workspaceOrder, [group]: mergeOrder(keys, c.workspaceOrder[group] ?? []) },
         })),
     }),
-    [prefs, showHideButton, save],
+    [prefs, showHideButton, nameLines, save],
   );
 
   const orderedProjects = useMemo(
