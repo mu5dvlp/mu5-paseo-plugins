@@ -1,9 +1,15 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
+import { checkoutBranch, createBranch, deleteBranch } from "./server/branches";
+import { cherryPick } from "./server/cherryPick";
 import { readBranches, readLog } from "./server/git";
 import { createTag, deleteTag, pushTag } from "./server/tags";
 import {
   branchSettings,
+  checkoutBranchRpc,
+  cherryPickRpc,
+  createBranchRpc,
   createTagRpc,
+  deleteBranchRpc,
   deleteTagRpc,
   gitBranchesRpc,
   gitLogRpc,
@@ -19,5 +25,9 @@ export default function contribute(server: PluginServerContext) {
   server.handle(createTagRpc, createTag);
   server.handle(deleteTagRpc, deleteTag);
   server.handle(pushTagRpc, pushTag);
+  server.handle(createBranchRpc, createBranch);
+  server.handle(checkoutBranchRpc, checkoutBranch);
+  server.handle(deleteBranchRpc, deleteBranch);
+  server.handle(cherryPickRpc, cherryPick);
   return () => {};
 }

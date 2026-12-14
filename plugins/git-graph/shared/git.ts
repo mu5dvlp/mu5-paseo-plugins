@@ -129,3 +129,50 @@ export const pushTagRpc = defineRpc({
   }),
   output: okOnly,
 });
+
+export const createBranchRpc = defineRpc({
+  name: "git-graph.branch.create",
+  input: z.object({
+    directory: z.string(),
+    commit: z.string().max(64),
+    name: z.string().min(1).max(255),
+    /** Switch to the new branch after creating it. */
+    checkout: z.boolean().default(false),
+  }),
+  output: z.discriminatedUnion("ok", [
+    /** switchError is set when the branch was created but switching to it failed. */
+    z.object({ ok: z.literal(true), switchError: z.string().nullable() }),
+    z.object({ ok: z.literal(false), error: z.string() }),
+  ]),
+});
+
+export const checkoutBranchRpc = defineRpc({
+  name: "git-graph.branch.checkout",
+  input: z.object({
+    directory: z.string(),
+    /** Full ref name (refs/heads/... or refs/remotes/...). Checked against for-each-ref on the server. */
+    ref: z.string().min(1).max(1024),
+  }),
+  output: okOnly,
+});
+
+export const deleteBranchRpc = defineRpc({
+  name: "git-graph.branch.delete",
+  input: z.object({
+    directory: z.string(),
+    /** Short name of a local branch. */
+    name: z.string().min(1).max(255),
+    /** Delete even when the branch is not merged (git branch -D). */
+    force: z.boolean().default(false),
+  }),
+  output: okOnly,
+});
+
+export const cherryPickRpc = defineRpc({
+  name: "git-graph.cherryPick",
+  input: z.object({
+    directory: z.string(),
+    commit: z.string().max(64),
+  }),
+  output: okOnly,
+});

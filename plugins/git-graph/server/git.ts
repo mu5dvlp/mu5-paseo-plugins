@@ -59,7 +59,7 @@ export function parseLog(stdout: string): Commit[] {
 const BRANCH_FORMAT = ["%(refname)", "%(refname:short)", "%(HEAD)", "%(symref)", "%(upstream)"].join("%1f");
 
 /** Local and remote branches. Symbolic refs such as origin/HEAD are left out. */
-async function listBranches(cwd: string): Promise<Branch[]> {
+export async function listBranches(cwd: string): Promise<Branch[]> {
   const stdout = await git(cwd, [
     "for-each-ref",
     "--sort=refname",

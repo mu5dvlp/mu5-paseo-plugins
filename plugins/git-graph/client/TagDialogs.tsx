@@ -5,8 +5,8 @@ import { type ReactNode, useState } from "react";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import { type Commit, createTagRpc, deleteTagRpc, pushTagRpc } from "../shared/git";
 
-type Colors = PluginWorkspacePanelProps["theme"]["colors"];
-type Done = (message: string, variant: "success" | "error") => void;
+export type Colors = PluginWorkspacePanelProps["theme"]["colors"];
+export type Done = (message: string, variant: "success" | "error") => void;
 
 interface CommonProps {
   directory: string;
@@ -53,7 +53,7 @@ function Chip({
   );
 }
 
-function Checkbox({
+export function Checkbox({
   label,
   checked,
   colors,
@@ -119,7 +119,7 @@ function RemoteChips({
   );
 }
 
-function Shell({
+export function Shell({
   title,
   colors,
   error,
@@ -195,7 +195,7 @@ function Shell({
   );
 }
 
-const inputStyle = (colors: Colors) => ({
+export const inputStyle = (colors: Colors) => ({
   borderWidth: 1,
   borderColor: colors.border,
   borderRadius: 6,
@@ -206,7 +206,7 @@ const inputStyle = (colors: Colors) => ({
   fontSize: 13,
 });
 
-function Label({ text, colors }: { text: string; colors: Colors }) {
+export function Label({ text, colors }: { text: string; colors: Colors }) {
   return <Text style={{ color: colors.foregroundMuted, fontSize: 12, marginBottom: 4 }}>{text}</Text>;
 }
 

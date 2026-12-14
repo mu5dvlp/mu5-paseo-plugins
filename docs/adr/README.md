@@ -36,3 +36,4 @@
 | [0006](0006-git-graph-write-operations.md) | git-graph からリポジトリを書き換える操作を、右クリックメニューで行えるようにする | 採用 |
 | [0007](0007-sidebar-remove-project-via-cli.md) | mu5-sidebar のプロジェクト削除は、同梱の paseo CLI をサーバーから実行して行う | 採用 |
 | [0008](0008-docker-dashboard-operations.md) | docker-dashboard は docker CLI を使い、操作は起動・停止・再起動だけにする | 採用 |
+| [0009](0009-git-graph-branch-and-cherry-pick.md) | git-graph にブランチの作成・チェックアウト・削除と cherry-pick、コミット検索を足す | 採用 |

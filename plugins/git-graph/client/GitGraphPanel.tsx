@@ -4,7 +4,7 @@ import {
   useSettings,
   useWorkspace,
 } from "@getpaseo/plugin/client";
-import { copyText, useToast } from "@getpaseo/plugin/client/ui";
+import { copyText, Icon, TextInput, useToast } from "@getpaseo/plugin/client/ui";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, FlatList, Pressable, Text, View } from "react-native";
@@ -18,6 +18,7 @@ import {
   gitLogRpc,
 } from "../shared/git";
 import { BranchPicker, selectionLabel } from "./BranchPicker";
+import { CherryPickDialog, CheckoutBranchDialog, CreateBranchDialog, DeleteBranchDialog } from "./BranchDialogs";
 import { ContextMenu, type MenuEntry } from "./ContextMenu";
 import { CreateTagDialog, DeleteTagDialog, PushTagDialog } from "./TagDialogs";
 import { type GraphRow, layoutGraph } from "./layout";
@@ -28,6 +29,7 @@ const LANE_WIDTH = 14;
 const LINE = 2;
 const DOT = 8;
 const REFRESH_MS = 10_000;
+const COMMIT_RE = /^[0-9a-f]{40}$|^[0-9a-f]{64}$/;
 
 type Colors = PluginWorkspacePanelProps["theme"]["colors"];
 
@@ -46,20 +48,48 @@ type RefKind = "head" | "branch" | "remote" | "tag";
 interface RefLabel {
   name: string;
   kind: RefKind;
+  /** Full ref name for branches (refs/heads/... or refs/remotes/...); the server checks it again. */
+  ref?: string;
+  /** The checked-out local branch (`HEAD -> x`). */
+  current?: boolean;
 }
 
 function classifyRefs(refs: string[], remotes: string[]): RefLabel[] {
   const labels: RefLabel[] = [];
   for (const ref of refs) {
-    if (ref.startsWith("HEAD -> ")) labels.push({ name: ref.slice(8), kind: "head" });
+    if (ref.startsWith("HEAD -> ")) {
+      const name = ref.slice(8);
+      labels.push({ name, kind: "head", ref: `refs/heads/${name}`, current: true });
+    }
     else if (ref === "HEAD") labels.push({ name: "HEAD", kind: "head" });
     else if (ref.startsWith("tag: ")) labels.push({ name: ref.slice(5), kind: "tag" });
     else if (ref.endsWith("/HEAD")) continue;
     else if (remotes.some((remote) => ref.startsWith(`${remote}/`)))
-      labels.push({ name: ref, kind: "remote" });
-    else labels.push({ name: ref, kind: "branch" });
+      labels.push({ name: ref, kind: "remote", ref: `refs/remotes/${ref}` });
+    else labels.push({ name: ref, kind: "branch", ref: `refs/heads/${ref}` });
   }
   return labels;
+}
+
+/** Case-insensitive match on subject, author, email, hash prefix, and ref names. */
+function commitMatches(commit: Commit, needle: string): boolean {
+  return (
+    commit.subject.toLowerCase().includes(needle) ||
+    commit.author.toLowerCase().includes(needle) ||
+    commit.email.toLowerCase().includes(needle) ||
+    commit.hash.startsWith(needle) ||
+    commit.refs.some((ref) => ref.toLowerCase().includes(needle))
+  );
+}
+
+function findMatches(rows: GraphRow[], query: string): number[] {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return [];
+  const result: number[] = [];
+  rows.forEach((row, index) => {
+    if (commitMatches(row.commit, needle)) result.push(index);
+  });
+  return result;
 }
 
 function relativeTime(timestamp: number, now: number): string {
@@ -198,6 +228,10 @@ interface RowProps {
   remotes: string[];
   selected: boolean;
   menuOpen: boolean;
+  /** A search is active and this row does not match it. */
+  dimmed: boolean;
+  /** The row the search is currently on. */
+  current: boolean;
   now: number;
   onSelect: (hash: string) => void;
   onOpenMenu: (commit: Commit, point: MenuPoint) => void;
@@ -217,6 +251,8 @@ const CommitRow = memo(function CommitRow({
   remotes,
   selected,
   menuOpen,
+  dimmed,
+  current,
   now,
   onSelect,
   onOpenMenu,
@@ -224,7 +260,7 @@ const CommitRow = memo(function CommitRow({
   const { commit } = row;
   const labels = classifyRefs(commit.refs, remotes);
   return (
-    <View>
+    <View style={{ opacity: dimmed ? 0.35 : 1 }}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`コミット ${commit.hash.slice(0, 7)} ${commit.subject}`}
@@ -237,7 +273,10 @@ const CommitRow = memo(function CommitRow({
           flexDirection: "row",
           alignItems: "center",
           height: ROW_HEIGHT,
-          paddingHorizontal: 8,
+          paddingLeft: current ? 6 : 8,
+          paddingRight: 8,
+          borderLeftWidth: current ? 2 : 0,
+          borderLeftColor: colors.accent,
           backgroundColor: selected
             ? colors.surface2
             : menuOpen
@@ -342,11 +381,14 @@ function CommitDetail({ commit, colors }: { commit: Commit; colors: Colors }) {
 
 function ToolbarButton({
   label,
+  icon,
   active,
   colors,
   onPress,
 }: {
   label: string;
+  /** Lucide icon name; shown instead of the text, with `label` as the accessible name. */
+  icon?: string;
   active?: boolean;
   colors: Colors;
   onPress: () => void;
@@ -366,10 +408,98 @@ function ToolbarButton({
         marginLeft: 6,
       })}
     >
-      <Text style={{ color: active ? colors.accentForeground : colors.foreground, fontSize: 12 }}>
-        {label}
-      </Text>
+      {icon ? (
+        <Icon name={icon} size={14} color={active ? colors.accentForeground : colors.foreground} />
+      ) : (
+        <Text style={{ color: active ? colors.accentForeground : colors.foreground, fontSize: 12 }}>
+          {label}
+        </Text>
+      )}
     </Pressable>
+  );
+}
+
+function SearchBar({
+  query,
+  total,
+  matchCount,
+  position,
+  hasMore,
+  colors,
+  compact,
+  onChange,
+  onStep,
+  onClose,
+}: {
+  query: string;
+  total: number;
+  matchCount: number;
+  position: number;
+  hasMore: boolean;
+  colors: Colors;
+  compact: boolean;
+  onChange: (text: string) => void;
+  onStep: (delta: 1 | -1) => void;
+  onClose: () => void;
+}) {
+  const icon = (name: string, label: string, onPress: () => void, disabled = false) => (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      disabled={disabled}
+      onPress={onPress}
+      style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => ({
+        padding: 5,
+        borderRadius: 6,
+        opacity: disabled ? 0.4 : 1,
+        backgroundColor: pressed || hovered ? colors.surface2 : "transparent",
+      })}
+    >
+      <Icon name={name} size={14} color={colors.foreground} />
+    </Pressable>
+  );
+  const searching = query.trim().length > 0;
+  return (
+    <View
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 6,
+        paddingHorizontal: compact ? 10 : 14,
+        paddingVertical: 6,
+        borderBottomWidth: 1,
+        borderBottomColor: colors.border,
+      }}
+    >
+      <TextInput
+        value={query}
+        onChangeText={onChange}
+        autoFocus
+        autoCapitalize="none"
+        autoCorrect={false}
+        placeholder={hasMore ? `読み込み済み ${total} 件から検索` : "件名・作者・ハッシュ・ブランチ名"}
+        placeholderTextColor={colors.foregroundMuted}
+        onSubmitEditing={() => onStep(1)}
+        style={{
+          flex: 1,
+          borderWidth: 1,
+          borderColor: colors.border,
+          borderRadius: 6,
+          paddingHorizontal: 8,
+          paddingVertical: 4,
+          color: colors.foreground,
+          backgroundColor: colors.surface0,
+          fontSize: 13,
+        }}
+      />
+      <Text style={{ color: colors.foregroundMuted, fontSize: 12 }}>
+        {searching ? `${matchCount === 0 ? 0 : position + 1} / ${matchCount}` : ""}
+        {searching && hasMore ? `（読み込み済み ${total} 件）` : ""}
+      </Text>
+      {icon("ChevronUp", "前の一致", () => onStep(-1), matchCount === 0)}
+      {icon("ChevronDown", "次の一致", () => onStep(1), matchCount === 0)}
+      {icon("X", "検索を閉じる", onClose)}
+    </View>
   );
 }
 
@@ -396,8 +526,19 @@ export function GitGraphPanel({ theme, layout, workspaceId, tab }: PluginWorkspa
     height: number;
   } | null>(null);
   const [dialog, setDialog] = useState<
-    { kind: "create"; commit: Commit } | { kind: "delete"; name: string } | { kind: "push"; name: string } | null
+    | { kind: "create"; commit: Commit }
+    | { kind: "delete"; name: string }
+    | { kind: "push"; name: string }
+    | { kind: "branch-create"; commit: Commit }
+    | { kind: "branch-checkout"; ref: string; name: string; remote: boolean }
+    | { kind: "branch-delete"; name: string }
+    | { kind: "cherry-pick"; commit: Commit; branch: string }
+    | null
   >(null);
+  const listRef = useRef<FlatList<GraphRow>>(null);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchText, setSearchText] = useState("");
+  const [matchPos, setMatchPos] = useState(0);
   const queryClient = useQueryClient();
   const toast = useToast();
   const readLog = useRpc(gitLogRpc);
@@ -459,6 +600,51 @@ export function GitGraphPanel({ theme, layout, workspaceId, tab }: PluginWorkspa
   const lanes = Math.min(graph.maxWidth, layout.compact ? 6 : 16);
   const now = query.dataUpdatedAt || Date.now();
 
+  const matches = useMemo(
+    () => (searchOpen ? findMatches(graph.rows, searchText) : []),
+    [searchOpen, graph.rows, searchText],
+  );
+  const position = matches.length === 0 ? 0 : Math.min(matchPos, matches.length - 1);
+  const currentHash = matches.length > 0 ? graph.rows[matches[position]!]?.commit.hash : undefined;
+  const matchHashes = useMemo(
+    () => new Set(matches.map((index) => graph.rows[index]!.commit.hash)),
+    [matches, graph.rows],
+  );
+
+  // Rows have a fixed height, so getItemLayout lets scrollToIndex jump to rows that are not rendered yet.
+  const goToRow = useCallback(
+    (rows: GraphRow[], index: number) => {
+      const row = rows[index];
+      if (!row) return;
+      setSelected(row.commit.hash);
+      listRef.current?.scrollToIndex({ index, animated: true, viewPosition: 0.3 });
+    },
+    [],
+  );
+  const onSearchChange = useCallback(
+    (text: string) => {
+      setSearchText(text);
+      setMatchPos(0);
+      const found = findMatches(graph.rows, text);
+      if (found.length > 0) goToRow(graph.rows, found[0]!);
+    },
+    [graph.rows, goToRow],
+  );
+  const stepMatch = useCallback(
+    (delta: 1 | -1) => {
+      if (matches.length === 0) return;
+      const next = (position + delta + matches.length) % matches.length;
+      setMatchPos(next);
+      goToRow(graph.rows, matches[next]!);
+    },
+    [matches, position, graph.rows, goToRow],
+  );
+  const closeSearch = useCallback(() => {
+    setSearchOpen(false);
+    setSearchText("");
+    setMatchPos(0);
+  }, []);
+
   useEffect(() => {
     setMenu(null);
   }, [directory]);
@@ -475,6 +661,12 @@ export function GitGraphPanel({ theme, layout, workspaceId, tab }: PluginWorkspa
     const { commit } = menu;
     const short = commit.hash.slice(0, 7);
     const remotes = data?.remotes ?? [];
+    const currentBranch = data?.branch ?? null;
+    const canCherryPick =
+      currentBranch !== null &&
+      COMMIT_RE.test(commit.hash) &&
+      commit.hash !== data?.head &&
+      commit.parents.length < 2;
     const entries: MenuEntry[] = [
       { kind: "header", key: "commit", label: `コミット ${short}` },
       {
@@ -484,6 +676,24 @@ export function GitGraphPanel({ theme, layout, workspaceId, tab }: PluginWorkspa
         icon: "Tag",
         onPress: () => setDialog({ kind: "create", commit }),
       },
+      {
+        kind: "item",
+        key: "create-branch",
+        label: "ブランチを作成…",
+        icon: "GitBranch",
+        onPress: () => setDialog({ kind: "branch-create", commit }),
+      },
+      ...(canCherryPick
+        ? [
+            {
+              kind: "item" as const,
+              key: "cherry-pick",
+              label: "現在のブランチに cherry-pick…",
+              icon: "GitCommitHorizontal",
+              onPress: () => setDialog({ kind: "cherry-pick", commit, branch: currentBranch }),
+            },
+          ]
+        : []),
       {
         kind: "item",
         key: "copy-hash",
@@ -519,8 +729,34 @@ export function GitGraphPanel({ theme, layout, workspaceId, tab }: PluginWorkspa
         onPress: () => setDialog({ kind: "delete", name }),
       });
     }
+    const seen = new Set<string>();
+    for (const label of classifyRefs(commit.refs, remotes)) {
+      if (!label.ref || label.kind === "tag" || seen.has(label.ref)) continue;
+      seen.add(label.ref);
+      const { name, ref } = label;
+      entries.push({ kind: "separator", key: `sep-${ref}` }, { kind: "header", key: `branch-${ref}`, label: `ブランチ ${name}` });
+      if (!label.current) {
+        entries.push({
+          kind: "item",
+          key: `checkout-${ref}`,
+          label: "チェックアウト…",
+          icon: "LogIn",
+          onPress: () => setDialog({ kind: "branch-checkout", ref, name, remote: label.kind === "remote" }),
+        });
+      }
+      if (label.kind === "branch") {
+        entries.push({
+          kind: "item",
+          key: `delete-branch-${ref}`,
+          label: "削除…",
+          icon: "Trash2",
+          destructive: true,
+          onPress: () => setDialog({ kind: "branch-delete", name }),
+        });
+      }
+    }
     return entries;
-  }, [menu, data?.remotes, toast]);
+  }, [menu, data?.remotes, data?.branch, data?.head, toast]);
 
   const closeDialog = useCallback(() => setDialog(null), []);
   const onDialogDone = useCallback(
@@ -528,9 +764,33 @@ export function GitGraphPanel({ theme, layout, workspaceId, tab }: PluginWorkspa
       toast.show(text, { variant });
       setDialog(null);
       void queryClient.invalidateQueries({ queryKey: ["git-graph", directory] });
+      void queryClient.invalidateQueries({ queryKey: ["git-graph-branches", directory] });
     },
     [toast, queryClient, directory],
   );
+
+  const renderDialog = (current: NonNullable<typeof dialog>) => {
+    const common = { directory: directory!, colors, onClose: closeDialog, onDone: onDialogDone };
+    const remotes = data?.remotes ?? [];
+    switch (current.kind) {
+      case "create":
+        return <CreateTagDialog {...common} commit={current.commit} remotes={remotes} />;
+      case "delete":
+        return <DeleteTagDialog {...common} name={current.name} remotes={remotes} />;
+      case "push":
+        return <PushTagDialog {...common} name={current.name} remotes={remotes} />;
+      case "branch-create":
+        return <CreateBranchDialog {...common} commit={current.commit} />;
+      case "branch-checkout":
+        return (
+          <CheckoutBranchDialog {...common} refName={current.ref} name={current.name} remote={current.remote} />
+        );
+      case "branch-delete":
+        return <DeleteBranchDialog {...common} name={current.name} />;
+      case "cherry-pick":
+        return <CherryPickDialog {...common} commit={current.commit} branch={current.branch} />;
+    }
+  };
 
   const togglePicker = useCallback(() => setPickerOpen((open) => !open), []);
   const onSelect = useCallback(
@@ -555,9 +815,14 @@ export function GitGraphPanel({ theme, layout, workspaceId, tab }: PluginWorkspa
       <FlatList
         data={graph.rows}
         keyExtractor={(row) => row.commit.hash}
-        extraData={`${selected}|${lanes}|${now}|${menu?.commit.hash ?? ""}`}
+        ref={listRef}
+        extraData={`${selected}|${lanes}|${now}|${menu?.commit.hash ?? ""}|${searchText}|${currentHash ?? ""}|${matches.length}`}
         initialNumToRender={40}
         windowSize={11}
+        getItemLayout={(_, index) => ({ length: ROW_HEIGHT, offset: ROW_HEIGHT * index, index })}
+        onScrollToIndexFailed={({ index }) =>
+          listRef.current?.scrollToOffset({ offset: ROW_HEIGHT * index, animated: true })
+        }
         renderItem={({ item }) => (
           <CommitRow
             row={item}
@@ -568,6 +833,8 @@ export function GitGraphPanel({ theme, layout, workspaceId, tab }: PluginWorkspa
             remotes={data?.remotes ?? []}
             selected={item.commit.hash === selected}
             menuOpen={item.commit.hash === menu?.commit.hash}
+            dimmed={searchOpen && searchText.trim().length > 0 && !matchHashes.has(item.commit.hash)}
+            current={item.commit.hash === currentHash}
             now={now}
             onSelect={onSelect}
             onOpenMenu={openMenu}
@@ -609,6 +876,13 @@ export function GitGraphPanel({ theme, layout, workspaceId, tab }: PluginWorkspa
           <ActivityIndicator size="small" color={colors.foregroundMuted} />
         ) : null}
         <ToolbarButton
+          label="コミットを検索"
+          icon="Search"
+          active={searchOpen}
+          colors={colors}
+          onPress={() => (searchOpen ? closeSearch() : setSearchOpen(true))}
+        />
+        <ToolbarButton
           label={`${selectionLabel(selection)} ${pickerOpen ? "▴" : "▾"}`}
           active={pickerOpen}
           colors={colors}
@@ -616,6 +890,20 @@ export function GitGraphPanel({ theme, layout, workspaceId, tab }: PluginWorkspa
         />
         <ToolbarButton label="更新" colors={colors} onPress={() => void query.refetch()} />
       </View>
+      {searchOpen ? (
+        <SearchBar
+          query={searchText}
+          total={graph.rows.length}
+          matchCount={matches.length}
+          position={position}
+          hasMore={Boolean(data?.hasMore)}
+          colors={colors}
+          compact={layout.compact}
+          onChange={onSearchChange}
+          onStep={stepMatch}
+          onClose={closeSearch}
+        />
+      ) : null}
       {pickerOpen ? (
         <BranchPicker
           selection={selection}
@@ -663,36 +951,7 @@ export function GitGraphPanel({ theme, layout, workspaceId, tab }: PluginWorkspa
           onClose={closeMenu}
         />
       ) : null}
-      {dialog && directory
-        ? dialog.kind === "create" ? (
-            <CreateTagDialog
-              directory={directory}
-              commit={dialog.commit}
-              remotes={data?.remotes ?? []}
-              colors={colors}
-              onClose={closeDialog}
-              onDone={onDialogDone}
-            />
-          ) : dialog.kind === "delete" ? (
-            <DeleteTagDialog
-              directory={directory}
-              name={dialog.name}
-              remotes={data?.remotes ?? []}
-              colors={colors}
-              onClose={closeDialog}
-              onDone={onDialogDone}
-            />
-          ) : (
-            <PushTagDialog
-              directory={directory}
-              name={dialog.name}
-              remotes={data?.remotes ?? []}
-              colors={colors}
-              onClose={closeDialog}
-              onDone={onDialogDone}
-            />
-          )
-        : null}
+      {dialog && directory ? renderDialog(dialog) : null}
     </View>
   );
 }

@@ -26,6 +26,7 @@
 
 ## 一覧
 
+- [2026-12-14 git-graph のブランチ操作・cherry-pick で、想定と違った git の仕様](2026-12-14-git-graph-branch-commands-pitfalls.md)
 - [2026-12-14 ローカルから GitHub へ切り替えるとき、git-graph の設定をまた消した](2026-12-14-plugin-remove-wiped-settings-again.md)
 - [2026-12-11 git-graph のタグ操作で、想定と違った git と SDK の仕様](2026-12-11-git-graph-tag-operations-pitfalls.md)
 - [2026-12-11 GitHub からのインストールでは node_modules が無く、SDK 内部のパッケージを import できない](2026-12-11-git-install-without-node-modules.md)
