@@ -72,7 +72,9 @@ Paseo のサイドバービュー「mu5 Sidebar」を追加するプラグイン
 
 ### プロジェクトの削除
 
-見出しのゴミ箱アイコン（目のアイコンと同じ条件で表示）と、非表示一覧の各行のゴミ箱アイコンから、Paseo 既定のサイドバーの「Remove project」と同じ削除ができる。
+見出しの右側は、ホバーで出るボタンが現れても名前の幅が変わらないようにしている（折り返し表示で行の高さが揺れないため）。目のアイコンは `showHideButton` のとき常に幅を取り、ホバー外では透明・無効。ゴミ箱と、折りたたみ時のワークスペース数は同じ固定幅の枠 `ACTION_SLOT_WIDTH` を共有し、ホバー時（タッチ用レイアウトでは常に）はゴミ箱、それ以外は数を出す。
+
+見出しのゴミ箱アイコン（赤。目のアイコンと同じ条件で表示）と、非表示一覧の各行のゴミ箱アイコンから、Paseo 既定のサイドバーの「Remove project」と同じ削除ができる。
 
 - クライアント: `DividedWorkspaces` が `removeFor` を持つ単一のダイアログ（`RemoveProjectDialog`）を出し、`PrefsContext` の `openRemove(reference)` で開く。確認後に `project.remove` RPC を `useMutation` で呼び、失敗は toast、成功したら閉じて `forgetProject` で `hidden` / `collapsed` / `projectOrder` / `workspaceOrder[key]` からそのプロジェクトの key を 1 回の `save` で消す。
 - サーバー: SDK に削除 API が無いので、同梱の paseo CLI を実行する（`docs/adr/0007-sidebar-remove-project-via-cli.md`）。実行ファイルは環境変数 `PASEO_CLI`（無ければ PATH の `paseo`）、`PASEO_HOME` があれば `--home` で渡す。シェルを通さず引数配列で、30 秒のタイムアウト付き。

@@ -27,6 +27,8 @@ import { applyOrder, mergeOrder, Reorderable, type DragHandle } from "./reordera
 const WORKSPACE_INDENT = 28;
 const ROW_PADDING = 12;
 const GRIP_WIDTH = 14;
+/** Shared slot for the trash button and the collapsed workspace count; fits a 3-digit count. */
+const ACTION_SLOT_WIDTH = 20;
 /** Collapse chevron, sized to read like the 12px heading text. */
 const CHEVRON_SIZE = 14;
 
@@ -300,6 +302,7 @@ function ProjectSection({
     [onNewScreen],
   );
   const onRemove = useCallback(() => openRemove(reference), [openRemove, reference]);
+  const actionsShown = hovered || view.layout.compact;
   const onHide = useCallback(() => setHidden(reference.key, true), [setHidden, reference.key]);
   const onSettings = useCallback(() => {
     void openAppRoute(projectSettingsRoute(reference.hostId, reference.id));
@@ -324,6 +327,7 @@ function ProjectSection({
         fontWeight: "600" as const,
       },
       count: { color: view.theme.colors.foregroundMuted, fontSize: 11 },
+      slot: { width: ACTION_SLOT_WIDTH, alignItems: "center" as const, justifyContent: "center" as const },
       plus: { color: view.theme.colors.foregroundMuted, fontSize: 16 },
       plusBox: { width: 18, height: 20, alignItems: "center" as const, justifyContent: "center" as const },
     }),
@@ -349,30 +353,39 @@ function ProjectSection({
           <Text numberOfLines={nameLines} style={styles.name}>
             {project.displayName}
           </Text>
-          {collapsed && workspaces.length ? <Text style={styles.count}>{workspaces.length}</Text> : null}
         </Pressable>
-        {showHideButton && (hovered || view.layout.compact) ? (
+        {/* Hover buttons keep their width while hidden so a wrapped name does not reflow on hover. */}
+        {showHideButton ? (
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={`Hide ${project.displayName}`}
+            accessibilityElementsHidden={!actionsShown}
+            importantForAccessibility={actionsShown ? "auto" : "no-hide-descendants"}
+            disabled={!actionsShown}
             onPress={onHide}
             hitSlop={6}
-            style={{ paddingHorizontal: 2 }}
+            style={{ paddingHorizontal: 2, opacity: actionsShown ? 1 : 0 }}
           >
             <Icon name="EyeOff" size={13} color={view.theme.colors.foregroundMuted} />
           </Pressable>
         ) : null}
-        {hovered || view.layout.compact ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`Remove ${project.displayName}`}
-            onPress={onRemove}
-            hitSlop={6}
-            style={{ paddingHorizontal: 2 }}
-          >
-            <Icon name="Trash2" size={13} color={view.theme.colors.foregroundMuted} />
-          </Pressable>
-        ) : null}
+        {/* One slot: the trash button on hover (or touch layouts), otherwise the collapsed workspace count. */}
+        <View style={styles.slot}>
+          {actionsShown ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Remove ${project.displayName}`}
+              onPress={onRemove}
+              hitSlop={6}
+            >
+              <Icon name="Trash2" size={13} color={view.theme.colors.statusDanger} />
+            </Pressable>
+          ) : collapsed && workspaces.length ? (
+            <Text numberOfLines={1} style={styles.count}>
+              {workspaces.length}
+            </Text>
+          ) : null}
+        </View>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`Settings for ${project.displayName}`}
@@ -457,7 +470,7 @@ function HiddenProjectRow({ reference, view }: { reference: ProjectRef; view: Vi
         hitSlop={6}
         style={{ paddingHorizontal: 2 }}
       >
-        <Icon name="Trash2" size={13} color={view.theme.colors.foregroundMuted} />
+        <Icon name="Trash2" size={13} color={view.theme.colors.statusDanger} />
       </Pressable>
     </View>
   );
