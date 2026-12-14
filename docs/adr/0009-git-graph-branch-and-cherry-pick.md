@@ -10,7 +10,7 @@ ADR 0006 でタグ操作を右クリックメニューから行えるように�
 
 ## 決定
 
-- ブランチの作成（`git-graph.branch.create`）、チェックアウト（`.branch.checkout`）、削除（`.branch.delete`）、cherry-pick（`git-graph.cherryPick`）を、ADR 0006 の方針（操作ごとの RPC、入力の照合、`--end-of-options`、確認ダイアログ）で足す。
+- ブランチの作成（`git-graph.branch.create`）、チェックアウト（`.branch.checkout`）、削除（`.branch.delete`）、cherry-pick（`git-graph.cherry-pick`）を、ADR 0006 の方針（操作ごとの RPC、入力の照合、`--end-of-options`、確認ダイアログ）で足す。
   - ブランチ名は先頭 `-` を弾き、`check-ref-format refs/heads/<name>` で検証する。`check-ref-format --branch` は `--end-of-options` を受け付けないので使わない。
   - チェックアウトと削除の対象は、必ず `git for-each-ref`（`listBranches`）の結果と照合し、一致したものだけを使う。リモートブランチは `git switch -c <local> --track --end-of-options refs/remotes/<remote>/<local>` で追跡ブランチを作る。同名のローカルブランチがあればエラーにする。
   - `--force` / `--discard-changes` は使わない。未コミットの変更との衝突や、別 worktree で使用中のブランチは、git の失敗をそのままエラー文（`redact` 済み）で返す。

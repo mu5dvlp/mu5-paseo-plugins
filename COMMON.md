@@ -35,7 +35,7 @@ mu5dvlp の [Paseo](https://paseo.sh) プラグイン集。各プラグインは
 - パッケージ管理は npm（プラグインごとに `package-lock.json`）。テンプレートの bun / vitest / oxlint を採らない理由は `docs/adr/0001-plugin-toolchain.md`。
 - UI は React Native（react-native-web で Web / デスクトップにも出る）。DOM API に直接依存しない。
 - import してよいのは `@getpaseo/plugin`（とその `/client` `/client/ui` `/server`）、`react`、`react-native`、`@tanstack/react-query`、`zod` だけ。`@getpaseo/client` など SDK が内部で使うパッケージは、`import type` でも直接 import しない。GitHub からのインストールは `node_modules` 無しでビルドされるため解決できず、インストールに失敗する（ローカルの `npm install` 済みフォルダでは通ってしまうので気づきにくい）。必要な型は `ReturnType` / `Parameters` で SDK の公開 API から導く。
-- 変更後は対象プラグインのフォルダで `npm run typecheck` を通す。
+- 変更後は対象プラグインのフォルダで `npm run typecheck` を通す。 RPC 名などの実行時の検証は型チェックでは見つからない（RPC 名は `/^[a-z][a-z0-9._-]*$/`。`docs/history/2026-12-14-git-graph-branch-commands-pitfalls.md`）。
 - 動作確認は `paseo plugin install "$PWD"`（初回）/ `paseo plugin reload <plugin-id>`（2 回目以降）。
 - 普段使いのインストールは GitHub から（README の手順）。リポジトリは外付け SSD にあり、ローカルパスでインストールすると SSD を外したときに「Plugin manifest is missing」で読み込めなくなる。push 前の変更を試すときだけローカルパスに切り替える。試し終わったらすぐ GitHub からのインストールに戻す。新しいコミットの取り込みは `paseo plugin update <plugin-id> --yes`（`reload` では取り込めない）。
 - 切り替えで `paseo plugin remove <plugin-id>` を使うと、ホストに保存した設定（`~/.paseo/plugin-settings/<plugin-id>/`）も消える。先にコピーしておき、入れ直したら戻して `paseo plugin reload <plugin-id>` する（`docs/history/2026-12-14-plugin-remove-wiped-settings-again.md`）。

@@ -34,3 +34,10 @@
 
 - `--end-of-options` が使えるかは、サブコマンドごとに実際のリポジトリで確かめる。
 - cherry-pick を足す・変えるときは、失敗後に途中状態が残らないことを確認する。
+
+## 追記: RPC 名に大文字を使って読み込みに失敗した
+
+- `git-graph.cherryPick` という RPC 名で push し、`paseo plugin update` したところ「Plugin failed to load: Invalid plugin RPC method: git-graph.cherryPick」で失敗した（Paseo は直前の版に戻して動かし続けた）。
+- 原因: SDK の `defineRpc` が名前を `/^[a-z][a-z0-9._-]*$/` で検証する（`node_modules/@getpaseo/plugin/dist/rpc.js`）。大文字は使えない。型には現れないので `npm run typecheck` は通る。
+- 対応: `git-graph.cherry-pick` に改めた。
+- 次に気をつけること: RPC 名は小文字・数字・`.` `_` `-` だけにする（設定の id は `/^[a-z][a-z0-9_-]*$/`、エージェントツール名は `/^[a-z][a-z0-9_]*$/`）。サーバー側の登録エラーは型チェックでは見つからないので、push 前に `paseo plugin logs <id>` で読み込めることを確かめる。

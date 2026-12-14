@@ -169,7 +169,7 @@ export const deleteBranchRpc = defineRpc({
 });
 
 export const cherryPickRpc = defineRpc({
-  name: "git-graph.cherryPick",
+  name: "git-graph.cherry-pick",
   input: z.object({
     directory: z.string(),
     commit: z.string().max(64),

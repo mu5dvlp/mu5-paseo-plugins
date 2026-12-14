@@ -17,7 +17,7 @@ Paseo への登場箇所 (`index.client.tsx`):
 | `paseo-plugin.json` | プラグイン ID・名前・Paseo バージョン要件 |
 | `package.json` | 配布対象 (`files`)、`typecheck` (`tsc --noEmit`)、依存 (`@getpaseo/plugin` 0.19.2 ほか) |
 | `index.client.tsx` | クライアント入口。パネル、Command Center 項目、ヘッダーボタンを登録し、解除関数を返す |
-| `index.server.ts` | サーバー入口。`branchSettings` を `registerSettings` で登録し、`git-graph.log` / `git-graph.branches` / `git-graph.tag.create` / `git-graph.tag.delete` / `git-graph.tag.push` / `git-graph.branch.create` / `git-graph.branch.checkout` / `git-graph.branch.delete` / `git-graph.cherryPick` のハンドラを登録する |
+| `index.server.ts` | サーバー入口。`branchSettings` を `registerSettings` で登録し、`git-graph.log` / `git-graph.branches` / `git-graph.tag.create` / `git-graph.tag.delete` / `git-graph.tag.push` / `git-graph.branch.create` / `git-graph.branch.checkout` / `git-graph.branch.delete` / `git-graph.cherry-pick` のハンドラを登録する |
 | `shared/git.ts` | RPC 契約 (`gitLogRpc` / `gitBranchesRpc` / `createTagRpc` / `deleteTagRpc` / `pushTagRpc` / `createBranchRpc` / `checkoutBranchRpc` / `deleteBranchRpc` / `cherryPickRpc`)、zod スキーマ、ブランチ選択の設定 (`branchSettings`)、`DEFAULT_SELECTION`、`DEFAULT_LIMIT` |
 | `server/git.ts` | git 実行のラッパー (`git`、`timeout` / `env` を任意指定できる)、`git log` の出力パース (`parseLog`)、ブランチ一覧 (`listBranches`、サーバー内で再利用するため export)、`readLog` / `readBranches` |
 | `server/common.ts` | 書き換え操作の共通部品: `NOT_REPO`、`envWith` (`process.env` を展開して env を足す)、認証情報のマスク (`redact`)、`errorText` / `fail`、`succeeds` / `isRepo` / `validCommit` |
@@ -47,7 +47,7 @@ Paseo への登場箇所 (`index.client.tsx`):
 - `git-graph.branch.create`: 入力 `{ directory, commit (64 文字以下), name (1〜255), checkout (既定 false) }`。出力は `{ ok: true, switchError: string|null }` または `{ ok: false, error }`。`switchError` はブランチは作れたがチェックアウトに失敗したとき。
 - `git-graph.branch.checkout`: 入力 `{ directory, ref (完全名、1〜1024) }`。出力 `{ ok: true }` または `{ ok: false, error }`。
 - `git-graph.branch.delete`: 入力 `{ directory, name (ローカルブランチの短縮名), force (既定 false) }`。出力は checkout と同じ。
-- `git-graph.cherryPick`: 入力 `{ directory, commit }`。出力は checkout と同じ。
+- `git-graph.cherry-pick`: 入力 `{ directory, commit }`。出力は checkout と同じ。
 - `Commit` = `{ hash, parents[], refs[], author, email, timestamp (秒), subject }`。
 - `Branch` = `{ ref (refs/heads/... など完全名), name (短縮名), kind: "local"|"remote", current, upstream: string|null }`。
 - `BranchSelection` = `{ mode: "all"|"head"|"custom", refs: string[] }`。`refs` は各 1024 文字以下、最大 1000 件、既定 `[]`。
@@ -160,7 +160,7 @@ push は環境変数 `GIT_TERMINAL_PROMPT=0` とタイムアウト 60 秒で実�
 - タグ操作の検証 (リポジトリ → コミット → タグ名 → リモート → 存在) と `--end-of-options` を外さない。クライアント入力をコマンド文字列に連結しない。エラー文・ログの `redact` も外さない。
 - ブランチ操作・cherry-pick も同じ。`--force` / `--discard-changes` を足さない。ブランチ名は `check-ref-format refs/heads/<name>` + 先頭 `-` の拒否 (`--branch` は `--end-of-options` と併用できない)。チェックアウト・削除の対象は `listBranches` と照合する。cherry-pick は失敗後に途中状態 (`CHERRY_PICK_HEAD`) を残さない。
 - `server/common.ts` の `envWith` を使い、`execCommand` の `env` には必ず `process.env` を展開する。
-- RPC 名は `git-graph.log` / `git-graph.branches` / `git-graph.tag.create` / `git-graph.tag.delete` / `git-graph.tag.push` / `git-graph.branch.create` / `git-graph.branch.checkout` / `git-graph.branch.delete` / `git-graph.cherryPick`。変更時は `shared/git.ts` と `index.server.ts`、クライアントの `useRpc` を揃える。
+- RPC 名は `git-graph.log` / `git-graph.branches` / `git-graph.tag.create` / `git-graph.tag.delete` / `git-graph.tag.push` / `git-graph.branch.create` / `git-graph.branch.checkout` / `git-graph.branch.delete` / `git-graph.cherry-pick`。変更時は `shared/git.ts` と `index.server.ts`、クライアントの `useRpc` を揃える。
 - `limit` の上限 5000 は `shared/git.ts` (スキーマ) と `GitGraphPanel.tsx` (`Math.min(.., 5000)`) の 2 か所にある。
 - 配布物は `package.json` の `files` に列挙されたものだけ。ファイルを足したら `files` も更新する (`client/` などはディレクトリ単位で含まれる)。
 - 確認は `npm run typecheck`。反映は `paseo plugin reload paseo-git-graph`。
