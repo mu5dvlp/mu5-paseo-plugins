@@ -73,8 +73,8 @@ export function SettingsScreen({ theme, layout }: PluginSurfaceProps) {
               ワークスペースに個別のバインドが無いとき、エージェントの作業ディレクトリがこのパス以下なら、最も長く一致したものを使います。
             </Text>
             {(values?.pathBindings ?? []).map((b) => (
-              <View key={b.path} style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                <ProfileAvatar theme={theme} dir={b.profileDir} name={nameOf(b.profileDir)} size={24} />
+              <View key={b.path} style={{ flexDirection: "row", alignItems: "flex-start", gap: 8 }}>
+                <ProfileAvatar theme={theme} dir={b.profileDir} name={nameOf(b.profileDir)} size={24} style={{ marginTop: 4 }} />
                 <View style={{ flex: 1 }}>
                   <Text style={{ color: theme.colors.foreground, fontSize: 13 }}>{b.path}</Text>
                   <Text style={muted}>{nameOf(b.profileDir)}</Text>

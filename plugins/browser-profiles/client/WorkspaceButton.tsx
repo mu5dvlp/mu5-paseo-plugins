@@ -60,7 +60,8 @@ export function BindingPopover({ theme, workspaceId, close }: PluginButtonConten
             onPress={() => bind(p.dir)}
             style={{
               flexDirection: "row",
-              alignItems: "center",
+              // 縦中央に置くと行の高さ次第で位置が半端な px になり、丸の上が欠ける。上揃えで固定する。
+              alignItems: "flex-start",
               gap: 8,
               paddingVertical: 6,
               paddingHorizontal: 8,
@@ -70,7 +71,7 @@ export function BindingPopover({ theme, workspaceId, close }: PluginButtonConten
               backgroundColor: selected ? theme.colors.surface2 : "transparent",
             }}
           >
-            <ProfileAvatar theme={theme} dir={p.dir} name={p.name} size={28} />
+            <ProfileAvatar theme={theme} dir={p.dir} name={p.name} size={28} style={{ marginTop: 4 }} />
             <View style={{ flex: 1, minWidth: 0 }}>
               <Text style={{ color: theme.colors.foreground, fontSize: 13 }}>
                 {selected ? "✓ " : ""}
