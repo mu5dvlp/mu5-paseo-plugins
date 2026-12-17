@@ -1,5 +1,6 @@
 import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { SettingsScreen } from "./client/SettingsScreen";
+import { DEFAULT_LABEL, registerButton, unregisterButton } from "./client/buttonRegistry";
 import { BindingIcon, BindingPopover } from "./client/WorkspaceButton";
 
 // ヘッダーボタンはワークスペースごとに登録する必要がある。git-graph と同じく、
@@ -16,19 +17,18 @@ export default function contribute(client: PluginClientContext) {
 
   function addButton(workspaceId: string) {
     if (buttons.has(workspaceId)) return;
-    buttons.set(
+    const registration = client.addHeaderButton({
+      id: "browser-profile",
       workspaceId,
-      client.addHeaderButton({
-        id: "browser-profile",
-        workspaceId,
-        button: {
-          title: "Chrome プロファイルを選ぶ",
-          label: "Browser",
-          icon: BindingIcon,
-          behavior: { kind: "popover", Content: BindingPopover },
-        },
-      }),
-    );
+      button: {
+        title: "Chrome プロファイルを選ぶ",
+        label: DEFAULT_LABEL,
+        icon: BindingIcon,
+        behavior: { kind: "popover", Content: BindingPopover },
+      },
+    });
+    buttons.set(workspaceId, registration);
+    registerButton(workspaceId, registration);
   }
 
   const workspaces = client.paseo.workspaces;
@@ -44,6 +44,7 @@ export default function contribute(client: PluginClientContext) {
       touched?.add(update.id);
       buttons.get(update.id)?.remove();
       buttons.delete(update.id);
+      unregisterButton(update.id);
     }
   });
 
@@ -60,6 +61,7 @@ export default function contribute(client: PluginClientContext) {
           if (!seen.has(id) && !changes.has(id)) {
             button.remove();
             buttons.delete(id);
+            unregisterButton(id);
           }
         }
         touched = undefined;
@@ -98,7 +100,10 @@ export default function contribute(client: PluginClientContext) {
   return async () => {
     disposed = true;
     unsubscribe();
-    for (const button of buttons.values()) button.remove();
+    for (const [id, button] of buttons) {
+      button.remove();
+      unregisterButton(id);
+    }
     removeSettings();
     await subscription?.release();
   };

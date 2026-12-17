@@ -18,7 +18,8 @@ Paseo への登場箇所:
 | `server/chrome-profiles.ts` | Chrome の `Local State` と、各プロファイルの拡張 `Local Extension Settings/<拡張ID>` の LevelDB（`.log` / `.ldb`、Snappy 展開）を直接読む。`bridgeDeviceId` / `bridgeDisplayName` / `bridgeDefaultDisplayName` だけ取り出す。読み取り専用 |
 | `index.server.ts` | `registerSettings`、RPC ハンドラ、`agent.open.before` フック、`buildInstruction`（指示文） |
 | `client/hooks.ts` | `useProfiles`（react-query で RPC）、`useBindings`（設定の読み書き。保存が競合したら `reload`） |
-| `client/WorkspaceButton.tsx` | ヘッダーボタンのアイコン部品（地球儀＋バインド中のプロファイル名）とポップオーバー。プロファイルの一覧は `ScrollView`（`/client/ui`）で囲み、見出しと注記は固定する（ポップオーバーは高さ上限があり、ホストはスクロールを付けない） |
+| `client/WorkspaceButton.tsx` | ヘッダーボタンのアイコン部品（地球儀だけ。ラベルの書き換えも担う）とポップオーバー。プロファイルの一覧は `ScrollView`（`/client/ui`）で囲み、見出しと注記は固定する（ポップオーバーは高さ上限があり、ホストはスクロールを付けない） |
+| `client/buttonRegistry.ts` | ワークスペースごとのヘッダーボタンの登録と現在のラベル。`setButtonLabel` は変化時だけ `update` する |
 | `client/CopyButton.tsx` | deviceId のコピーボタン（`copyText`、`/client/ui`）。設定画面とポップオーバーで使う |
 | `client/SettingsScreen.tsx` | 設定画面 |
 | `index.client.tsx` | 設定画面の登録と、全ワークスペースへのヘッダーボタンの追加・削除（git-graph と同じ購読の作り） |
@@ -33,7 +34,9 @@ Paseo への登場箇所:
 
 ## 4. 変更時の注意
 
-- ヘッダーボタンの `label` は静的（"Browser"）。バインド中のプロファイル名は、アイコン部品の中（`BindingIcon`）が設定を購読して出す。SDK 上、`PluginButtonRegistration.update` は命令的なので、設定の変化に追従するラベルにはできない。
+- ホストはヘッダーボタンのアイコン枠を 16×16 に固定し、ボタン全体の幅を最大 160px にする（Paseo 0.21.4 のアプリのバンドルで確認）。アイコン部品に文字を入れると、はみ出してアイコンが押し出される。そのためアイコン（`BindingIcon`）は地球儀だけを描き、プロファイル名はボタンの `label` に出す（未選択は "Browser"）。
+- `label` は `PluginButtonRegistration.update` でしか変えられず、登録側に設定を購読する手段が無い。そこで、設定を購読できる `BindingIcon` の `useEffect` から `client/buttonRegistry.ts` 経由で `update({ label })` を呼ぶ。値が変わったときだけ呼ぶ（毎回呼ぶと再描画が循環する）。
+- ラベルの幅はホストの上限 160px（アイコンと余白込み）より広げられない。長い名前は切れる。
 - ヘッダーボタンはワークスペースごとに登録する API（`workspaceId` を渡す）。
 - deviceId は LevelDB の `.log`（memtable に相当する書き込みログ）も読むが、Chrome がまだ書き出していない値は読めない。拡張を入れ直すと deviceId は変わる（それ以外では変わらない）。
 - Chrome のディレクトリには書き込まない。Chrome が動作中でもファイルは読み取りだけで開く。

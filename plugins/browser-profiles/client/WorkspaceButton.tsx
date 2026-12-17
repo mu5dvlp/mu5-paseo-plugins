@@ -1,26 +1,26 @@
 import type { PluginButtonContentProps, PluginButtonIconProps } from "@getpaseo/plugin/client";
 import { Icon, ScrollView } from "@getpaseo/plugin/client/ui";
+import { useEffect } from "react";
 import { Pressable, Text, View } from "react-native";
+import { DEFAULT_LABEL, setButtonLabel } from "./buttonRegistry";
 import { formatDeviceId } from "../shared/profiles";
 import { CopyButton } from "./CopyButton";
 import { useBindings, useProfiles } from "./hooks";
 
-/** ヘッダーボタンのアイコン。バインド済みなら右上に印を付け、プロファイル名を添える。 */
+/**
+ * ヘッダーボタンのアイコン。ホストはアイコン枠を 16×16 に固定するので、ここには地球儀だけを描く。
+ * バインド中のプロファイル名はボタンのラベルとして出す（未選択なら "Browser"）。
+ * ラベルは命令的な `update` でしか変えられないため、設定を購読できるこの部品から書き換える。
+ */
 export function BindingIcon(props: PluginButtonIconProps) {
   const { values } = useBindings();
   const profiles = useProfiles();
   const dir = values?.workspaceBindings[props.workspaceId];
   const name = dir ? (profiles.data?.find((p) => p.dir === dir)?.name ?? dir) : undefined;
-  return (
-    <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-      <Icon name="Globe" size={props.size} color={props.color} />
-      {name ? (
-        <Text numberOfLines={1} style={{ color: props.color, fontSize: 12, maxWidth: props.layout.compact ? 56 : 120 }}>
-          {name}
-        </Text>
-      ) : null}
-    </View>
-  );
+  useEffect(() => {
+    setButtonLabel(props.workspaceId, name ?? DEFAULT_LABEL);
+  }, [props.workspaceId, name]);
+  return <Icon name="Globe" size={props.size} color={props.color} />;
 }
 
 export function BindingPopover({ theme, workspaceId, close }: PluginButtonContentProps) {
