@@ -8,6 +8,7 @@ mu5dvlp の [Paseo](https://paseo.sh) プラグイン集。各プラグインは
 
 | ディレクトリ | プラグイン ID | 内容 | 設計 |
 | --- | --- | --- | --- |
+| `plugins/activity-monitor` | `activity-monitor` | Paseo を閉じても大丈夫かを 1 画面で確認（実行中のエージェント・操作待ち・スクリプト・スケジュールを集約） | `plugins/activity-monitor/CLAUDE.md` |
 | `plugins/browser-profiles` | `browser-profiles` | Chrome プロファイルをワークスペースに紐づけ、Claude in Chrome で正しいブラウザを操作させる | `plugins/browser-profiles/CLAUDE.md` |
 | `plugins/dependabot-dashboard` | `dependabot-dashboard` | 閲覧できる全リポジトリの Dependabot アラートを 1 画面に集約 | `plugins/dependabot-dashboard/CLAUDE.md` |
 | `plugins/docker-dashboard` | `docker-dashboard` | Docker Compose のプロジェクトとコンテナを一覧し、起動・停止・再起動・ログ表示 | `plugins/docker-dashboard/CLAUDE.md` |

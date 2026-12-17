@@ -38,3 +38,4 @@
 | [0008](0008-docker-dashboard-operations.md) | docker-dashboard は docker CLI を使い、操作は起動・停止・再起動だけにする | 採用 |
 | [0009](0009-git-graph-branch-and-cherry-pick.md) | git-graph にブランチの作成・チェックアウト・削除と cherry-pick、コミット検索を足す | 採用 |
 | [0010](0010-browser-profiles-chrome-internals.md) | browser-profiles は Chrome の拡張ストレージ (LevelDB) を読んで deviceId を得る | 採用 |
+| [0011](0011-activity-monitor-schedules-via-cli.md) | activity-monitor は予定のスケジュールを paseo CLI から読む | 採用 |
