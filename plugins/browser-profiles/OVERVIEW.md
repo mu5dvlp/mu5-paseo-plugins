@@ -5,7 +5,7 @@ When you have several Chrome profiles that each run the Claude in Chrome extensi
 ## Usage
 
 - Use the "Browser" button in the workspace header to pick a profile for that workspace, or clear it.
-- In the plugin settings, review the detected profiles (name, account, extension, display name, device ID) and add path bindings that apply to every workspace under a directory. A workspace binding wins over a path binding; among path bindings the longest match wins.
+- In the plugin settings, review the detected profiles (picture, name, account, extension, display name, device ID). Each profile's Google account picture and color are read from the local Chrome profile directory to make the lists easier to scan and add path bindings that apply to every workspace under a directory. A workspace binding wins over a path binding; among path bindings the longest match wins.
 - Changes apply to agents opened afterwards.
 
 ## Limits

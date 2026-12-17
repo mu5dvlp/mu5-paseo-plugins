@@ -1,6 +1,6 @@
 import { useRpc, useSettings } from "@getpaseo/plugin/client";
 import { useQuery } from "@tanstack/react-query";
-import { type BindingValues, bindingSettings, profilesListRpc } from "../shared/profiles";
+import { type BindingValues, bindingSettings, profileAvatarsRpc, profilesListRpc } from "../shared/profiles";
 
 export const PROFILES_QUERY_KEY = ["browserProfiles", "list"] as const;
 
@@ -11,6 +11,16 @@ export function useProfiles() {
     queryFn: () => list({}),
     staleTime: 30_000,
     refetchOnWindowFocus: true,
+  });
+}
+
+/** プロファイルの画像と色。画像はほとんど変わらないので長めにキャッシュする。 */
+export function useAvatars() {
+  const avatars = useRpc(profileAvatarsRpc);
+  return useQuery({
+    queryKey: ["browserProfiles", "avatars"],
+    queryFn: () => avatars({}),
+    staleTime: 10 * 60_000,
   });
 }
 

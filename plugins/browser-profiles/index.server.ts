@@ -1,6 +1,7 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { type ChromeProfile, listChromeProfiles } from "./server/chrome-profiles";
-import { bindingSettings, profilesListRpc, resolveProfileDir } from "./shared/profiles";
+import { listProfileAvatars } from "./server/avatars";
+import { bindingSettings, profileAvatarsRpc, profilesListRpc, resolveProfileDir } from "./shared/profiles";
 
 const READ_TIMEOUT_MS = 3000;
 
@@ -46,6 +47,7 @@ export default function contribute(server: PluginServerContext) {
   const settings = server.registerSettings(bindingSettings);
 
   server.handle(profilesListRpc, async () => (await readProfiles()) ?? []);
+  server.handle(profileAvatarsRpc, async () => listProfileAvatars());
 
   server.addHook("agent.open.before", async ({ request }) => {
     if (request.background || !request.capabilities.appendSystemPrompt) return;

@@ -14,6 +14,7 @@ Claude in Chrome 拡張を複数のプロファイルに入れると、どの拡
 - ワークスペース（またはパス）にプロファイルを紐づけ、`agent.open.before` で deviceId を指定した指示を `appendSystemPrompt` に足す。
 - deviceId が読めないときは、プロファイル名と表示名で選ぶ指示にフォールバックする。それも特定できないときはユーザーに確認させる。
 - Chrome のディレクトリには書き込まない。
+- 追記（2026-12-17）: 一覧の見分けのため、各プロファイルの `Google Profile Picture.png`（`info_cache` の `gaia_picture_file_name`）と色（`profile_highlight_color`）も読む。PNG の署名と 512KB の上限を確かめてデータ URI で渡す。読めないときは色の丸と頭文字に落とす。
 
 ## 理由
 

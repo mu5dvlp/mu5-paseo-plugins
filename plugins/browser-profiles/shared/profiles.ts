@@ -21,6 +21,13 @@ export const profilesListRpc = defineRpc({
   output: z.array(chromeProfileSchema),
 });
 
+/** プロファイルの画像（データ URI）と色。キーはプロファイルのディレクトリ名。一覧とは別に、まれにだけ取る。 */
+export const profileAvatarsRpc = defineRpc({
+  name: "browser-profiles.avatars",
+  input: z.object({}),
+  output: z.record(z.string(), z.object({ image: z.string().optional(), color: z.string().optional() })),
+});
+
 export const pathBindingSchema = z.object({
   path: z.string(),
   profileDir: z.string(),

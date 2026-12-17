@@ -14,12 +14,14 @@ Paseo への登場箇所:
 | ファイル | 役割 |
 | --- | --- |
 | `paseo-plugin.json` / `package.json` | ID・要件、配布対象と `typecheck` |
-| `shared/profiles.ts` | RPC `browser-profiles.list`、ホスト設定 `bindings`（`workspaceBindings`: workspaceId → プロファイルディレクトリ名、`pathBindings`: `{ path, profileDir }[]`）、`resolveProfileDir`（バインド解決）、`formatDeviceId` |
+| `shared/profiles.ts` | RPC `browser-profiles.list` / `browser-profiles.avatars`（画像は一覧と分け、クライアントで 10 分キャッシュ）、ホスト設定 `bindings`（`workspaceBindings`: workspaceId → プロファイルディレクトリ名、`pathBindings`: `{ path, profileDir }[]`）、`resolveProfileDir`（バインド解決）、`formatDeviceId` |
 | `server/chrome-profiles.ts` | Chrome の `Local State` と、各プロファイルの拡張 `Local Extension Settings/<拡張ID>` の LevelDB（`.log` / `.ldb`、Snappy 展開）を直接読む。`bridgeDeviceId` / `bridgeDisplayName` / `bridgeDefaultDisplayName` だけ取り出す。読み取り専用 |
+| `server/avatars.ts` | `Local State` の `gaia_picture_file_name` / `profile_highlight_color` から、各プロファイルの画像（PNG をデータ URI に）と色を読む。PNG 署名と 512KB 上限を確認、ディレクトリ名・ファイル名にパス区切りがあれば読まない |
 | `index.server.ts` | `registerSettings`、RPC ハンドラ、`agent.open.before` フック、`buildInstruction`（指示文） |
 | `client/hooks.ts` | `useProfiles`（react-query で RPC）、`useBindings`（設定の読み書き。保存が競合したら `reload`） |
 | `client/WorkspaceButton.tsx` | ヘッダーボタンのアイコン部品（地球儀だけ。ラベルの書き換えも担う）とポップオーバー。プロファイルの一覧は `ScrollView`（`/client/ui`）で囲み、見出しと注記は固定する（ポップオーバーは高さ上限があり、ホストはスクロールを付けない） |
 | `client/buttonRegistry.ts` | ワークスペースごとのヘッダーボタンの登録と現在のラベル。`setButtonLabel` は変化時だけ `update` する |
+| `client/ProfileAvatar.tsx` | プロファイル画像の丸アイコン。画像が無ければプロファイル色の丸に頭文字。ポップオーバーと設定画面の一覧で使う（ヘッダーボタンのアイコンは地球儀のまま） |
 | `client/CopyButton.tsx` | deviceId のコピーボタン（`copyText`、`/client/ui`）。設定画面とポップオーバーで使う |
 | `client/SettingsScreen.tsx` | 設定画面 |
 | `index.client.tsx` | 設定画面の登録と、全ワークスペースへのヘッダーボタンの追加・削除（git-graph と同じ購読の作り） |

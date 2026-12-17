@@ -3,6 +3,7 @@ import { Icon, ScrollView } from "@getpaseo/plugin/client/ui";
 import { useEffect } from "react";
 import { Pressable, Text, View } from "react-native";
 import { DEFAULT_LABEL, setButtonLabel } from "./buttonRegistry";
+import { ProfileAvatar } from "./ProfileAvatar";
 import { formatDeviceId } from "../shared/profiles";
 import { CopyButton } from "./CopyButton";
 import { useBindings, useProfiles } from "./hooks";
@@ -58,6 +59,9 @@ export function BindingPopover({ theme, workspaceId, close }: PluginButtonConten
             key={p.dir}
             onPress={() => bind(p.dir)}
             style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 8,
               paddingVertical: 6,
               paddingHorizontal: 8,
               borderRadius: 6,
@@ -66,14 +70,17 @@ export function BindingPopover({ theme, workspaceId, close }: PluginButtonConten
               backgroundColor: selected ? theme.colors.surface2 : "transparent",
             }}
           >
-            <Text style={{ color: theme.colors.foreground, fontSize: 13 }}>
-              {selected ? "✓ " : ""}
-              {p.name}
-            </Text>
-            <Text style={{ color: theme.colors.foregroundMuted, fontSize: 11 }}>{p.email || p.dir}</Text>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-              <Text style={{ color: theme.colors.foregroundMuted, fontSize: 11, flexShrink: 1 }}>{formatDeviceId(p.deviceId)}</Text>
-              {p.deviceId ? <CopyButton theme={theme} value={p.deviceId} label="deviceId" /> : null}
+            <ProfileAvatar theme={theme} dir={p.dir} name={p.name} size={28} />
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text style={{ color: theme.colors.foreground, fontSize: 13 }}>
+                {selected ? "✓ " : ""}
+                {p.name}
+              </Text>
+              <Text style={{ color: theme.colors.foregroundMuted, fontSize: 11 }}>{p.email || p.dir}</Text>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+                <Text style={{ color: theme.colors.foregroundMuted, fontSize: 11, flexShrink: 1 }}>{formatDeviceId(p.deviceId)}</Text>
+                {p.deviceId ? <CopyButton theme={theme} value={p.deviceId} label="deviceId" /> : null}
+              </View>
             </View>
           </Pressable>
         );

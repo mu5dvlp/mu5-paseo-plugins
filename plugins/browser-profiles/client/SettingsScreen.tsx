@@ -5,6 +5,7 @@ import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { formatDeviceId } from "../shared/profiles";
 import { CopyButton } from "./CopyButton";
+import { ProfileAvatar } from "./ProfileAvatar";
 import { PROFILES_QUERY_KEY, useBindings, useProfiles } from "./hooks";
 
 export function SettingsScreen({ theme, layout }: PluginSurfaceProps) {
@@ -42,7 +43,9 @@ export function SettingsScreen({ theme, layout }: PluginSurfaceProps) {
             {profiles.error ? <Text style={{ color: theme.colors.statusDanger, fontSize: 12 }}>{String(profiles.error)}</Text> : null}
             {profiles.data?.length === 0 ? <Text style={muted}>Chrome のプロファイルが見つかりません。</Text> : null}
             {(profiles.data ?? []).map((p) => (
-              <View key={p.dir} style={{ gap: 2, paddingBottom: 6, borderBottomWidth: 1, borderBottomColor: theme.colors.border }}>
+              <View key={p.dir} style={{ flexDirection: "row", gap: 10, paddingBottom: 6, borderBottomWidth: 1, borderBottomColor: theme.colors.border }}>
+                <ProfileAvatar theme={theme} dir={p.dir} name={p.name} size={32} />
+                <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
                 <Text style={{ color: theme.colors.foreground, fontSize: 13, fontWeight: "600" }}>
                   {p.name} <Text style={muted}>({p.dir})</Text>
                 </Text>
@@ -56,6 +59,7 @@ export function SettingsScreen({ theme, layout }: PluginSurfaceProps) {
                   {p.deviceId ? <CopyButton theme={theme} value={p.deviceId} label="deviceId" /> : null}
                 </View>
                 {p.error ? <Text style={{ color: theme.colors.statusDanger, fontSize: 12 }}>{p.error}</Text> : null}
+                </View>
               </View>
             ))}
           </View>
@@ -70,6 +74,7 @@ export function SettingsScreen({ theme, layout }: PluginSurfaceProps) {
             </Text>
             {(values?.pathBindings ?? []).map((b) => (
               <View key={b.path} style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                <ProfileAvatar theme={theme} dir={b.profileDir} name={nameOf(b.profileDir)} size={24} />
                 <View style={{ flex: 1 }}>
                   <Text style={{ color: theme.colors.foreground, fontSize: 13 }}>{b.path}</Text>
                   <Text style={muted}>{nameOf(b.profileDir)}</Text>
@@ -106,6 +111,9 @@ export function SettingsScreen({ theme, layout }: PluginSurfaceProps) {
                     key={p.dir}
                     onPress={() => setProfileDir(p.dir)}
                     style={{
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 6,
                       paddingVertical: 4,
                       paddingHorizontal: 8,
                       borderRadius: 6,
@@ -114,6 +122,7 @@ export function SettingsScreen({ theme, layout }: PluginSurfaceProps) {
                       backgroundColor: selected ? theme.colors.surface2 : "transparent",
                     }}
                   >
+                    <ProfileAvatar theme={theme} dir={p.dir} name={p.name} size={18} />
                     <Text style={{ color: theme.colors.foreground, fontSize: 12 }}>{p.name}</Text>
                   </Pressable>
                 );
