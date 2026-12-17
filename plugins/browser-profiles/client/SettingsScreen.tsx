@@ -4,6 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { formatDeviceId } from "../shared/profiles";
+import { CopyButton } from "./CopyButton";
 import { PROFILES_QUERY_KEY, useBindings, useProfiles } from "./hooks";
 
 export function SettingsScreen({ theme, layout }: PluginSurfaceProps) {
@@ -48,9 +49,12 @@ export function SettingsScreen({ theme, layout }: PluginSurfaceProps) {
                 <Text style={muted}>{p.email || "(アカウント無し)"}</Text>
                 <Text style={muted}>拡張: {p.hasClaudeExtension ? "あり" : "なし"}</Text>
                 <Text style={muted}>表示名: {p.displayName ?? p.defaultDisplayName ?? "未設定"}</Text>
-                <Text style={muted} selectable>
-                  deviceId: {formatDeviceId(p.deviceId)}
-                </Text>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 4, flexWrap: "wrap" }}>
+                  <Text style={muted} selectable>
+                    deviceId: {formatDeviceId(p.deviceId)}
+                  </Text>
+                  {p.deviceId ? <CopyButton theme={theme} value={p.deviceId} label="deviceId" /> : null}
+                </View>
                 {p.error ? <Text style={{ color: theme.colors.statusDanger, fontSize: 12 }}>{p.error}</Text> : null}
               </View>
             ))}

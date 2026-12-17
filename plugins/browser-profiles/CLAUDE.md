@@ -18,7 +18,8 @@ Paseo への登場箇所:
 | `server/chrome-profiles.ts` | Chrome の `Local State` と、各プロファイルの拡張 `Local Extension Settings/<拡張ID>` の LevelDB（`.log` / `.ldb`、Snappy 展開）を直接読む。`bridgeDeviceId` / `bridgeDisplayName` / `bridgeDefaultDisplayName` だけ取り出す。読み取り専用 |
 | `index.server.ts` | `registerSettings`、RPC ハンドラ、`agent.open.before` フック、`buildInstruction`（指示文） |
 | `client/hooks.ts` | `useProfiles`（react-query で RPC）、`useBindings`（設定の読み書き。保存が競合したら `reload`） |
-| `client/WorkspaceButton.tsx` | ヘッダーボタンのアイコン部品（地球儀＋バインド中のプロファイル名）とポップオーバー |
+| `client/WorkspaceButton.tsx` | ヘッダーボタンのアイコン部品（地球儀＋バインド中のプロファイル名）とポップオーバー。プロファイルの一覧は `ScrollView`（`/client/ui`）で囲み、見出しと注記は固定する（ポップオーバーは高さ上限があり、ホストはスクロールを付けない） |
+| `client/CopyButton.tsx` | deviceId のコピーボタン（`copyText`、`/client/ui`）。設定画面とポップオーバーで使う |
 | `client/SettingsScreen.tsx` | 設定画面 |
 | `index.client.tsx` | 設定画面の登録と、全ワークスペースへのヘッダーボタンの追加・削除（git-graph と同じ購読の作り） |
 

@@ -1,7 +1,8 @@
 import type { PluginButtonContentProps, PluginButtonIconProps } from "@getpaseo/plugin/client";
-import { Icon } from "@getpaseo/plugin/client/ui";
+import { Icon, ScrollView } from "@getpaseo/plugin/client/ui";
 import { Pressable, Text, View } from "react-native";
 import { formatDeviceId } from "../shared/profiles";
+import { CopyButton } from "./CopyButton";
 import { useBindings, useProfiles } from "./hooks";
 
 /** ヘッダーボタンのアイコン。バインド済みなら右上に印を付け、プロファイル名を添える。 */
@@ -39,10 +40,11 @@ export function BindingPopover({ theme, workspaceId, close }: PluginButtonConten
   };
 
   return (
-    <View style={{ padding: 8, gap: 6, minWidth: 240 }}>
+    <View style={{ flex: 1, minHeight: 0, padding: 8, gap: 6, minWidth: 240 }}>
       <Text style={{ color: theme.colors.foreground, fontSize: 13, fontWeight: "600" }}>
         Chrome プロファイル (Claude in Chrome)
       </Text>
+      <ScrollView style={{ flexShrink: 1, minHeight: 0 }} contentContainerStyle={{ gap: 6 }}>
       {profiles.isLoading ? <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12 }}>読み込み中…</Text> : null}
       {!profiles.isLoading && usable.length === 0 ? (
         <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12 }}>
@@ -69,10 +71,14 @@ export function BindingPopover({ theme, workspaceId, close }: PluginButtonConten
               {p.name}
             </Text>
             <Text style={{ color: theme.colors.foregroundMuted, fontSize: 11 }}>{p.email || p.dir}</Text>
-            <Text style={{ color: theme.colors.foregroundMuted, fontSize: 11 }}>{formatDeviceId(p.deviceId)}</Text>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+              <Text style={{ color: theme.colors.foregroundMuted, fontSize: 11, flexShrink: 1 }}>{formatDeviceId(p.deviceId)}</Text>
+              {p.deviceId ? <CopyButton theme={theme} value={p.deviceId} label="deviceId" /> : null}
+            </View>
           </Pressable>
         );
       })}
+      </ScrollView>
       {current ? (
         <Pressable onPress={() => bind(undefined)} style={{ paddingVertical: 6, paddingHorizontal: 8 }}>
           <Text style={{ color: theme.colors.statusDanger, fontSize: 13 }}>解除</Text>
