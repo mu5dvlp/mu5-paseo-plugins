@@ -1,0 +1,40 @@
+# browser-profiles 設計
+
+## 1. 概要
+
+Chrome プロファイルを Paseo のワークスペース（またはパス）に紐づけ、エージェント起動時に Claude in Chrome の操作先ブラウザを指示するプラグイン。背景: Claude in Chrome 拡張は全プロファイルで同じ既定名を報告するので、エージェントは `list_connected_browsers`（deviceId・表示名などを返す）の結果から正しいブラウザを判別できない。選択（`select_browser(deviceId)`）はセッションのメモリにしか残らない。そこで、バインドしたプロファイルの拡張の deviceId を読み、`agent.open.before` フックで deviceId を指定した指示をシステムプロンプトに足す。決定は `docs/adr/0010-browser-profiles-chrome-internals.md`。プラグイン ID は `browser-profiles`、要求 Paseo は `>=0.21.4`、SDK は `@getpaseo/plugin` 0.21.4。
+
+Paseo への登場箇所:
+
+- 設定画面 `settings`（`addSettingsScreen`）: プロファイル一覧（名前・メール・拡張・表示名・deviceId・エラー、再読み込み）とパスのバインドの編集。
+- 全ワークスペースのヘッダーボタン `browser-profile`（`addHeaderButton`）: ポップオーバーで拡張入りプロファイルを選ぶ／解除。
+
+## 2. 構成
+
+| ファイル | 役割 |
+| --- | --- |
+| `paseo-plugin.json` / `package.json` | ID・要件、配布対象と `typecheck` |
+| `shared/profiles.ts` | RPC `browser-profiles.list`、ホスト設定 `bindings`（`workspaceBindings`: workspaceId → プロファイルディレクトリ名、`pathBindings`: `{ path, profileDir }[]`）、`resolveProfileDir`（バインド解決）、`formatDeviceId` |
+| `server/chrome-profiles.ts` | Chrome の `Local State` と、各プロファイルの拡張 `Local Extension Settings/<拡張ID>` の LevelDB（`.log` / `.ldb`、Snappy 展開）を直接読む。`bridgeDeviceId` / `bridgeDisplayName` / `bridgeDefaultDisplayName` だけ取り出す。読み取り専用 |
+| `index.server.ts` | `registerSettings`、RPC ハンドラ、`agent.open.before` フック、`buildInstruction`（指示文） |
+| `client/hooks.ts` | `useProfiles`（react-query で RPC）、`useBindings`（設定の読み書き。保存が競合したら `reload`） |
+| `client/WorkspaceButton.tsx` | ヘッダーボタンのアイコン部品（地球儀＋バインド中のプロファイル名）とポップオーバー |
+| `client/SettingsScreen.tsx` | 設定画面 |
+| `index.client.tsx` | 設定画面の登録と、全ワークスペースへのヘッダーボタンの追加・削除（git-graph と同じ購読の作り） |
+
+## 3. データの流れ
+
+1. ユーザーがヘッダーボタンまたは設定画面でバインドを保存する（ホスト設定、`useSettings(bindingSettings).save`）。
+2. エージェントが開くと `agent.open.before` が呼ばれる。`request.background` か `capabilities.appendSystemPrompt` が偽なら何もしない。
+3. `resolveProfileDir`: `workspaceBindings[workspaceId]` を先に見て、無ければ `request.cwd` を含む最長の `pathBindings`（パス境界を考慮: `/a/b` は `/a/bc` に一致しない）。
+4. `listChromeProfiles()` を毎回読み直す（3 秒で打ち切り）。deviceId が読めればそれを、読めなければ表示名／プロファイル名で指示文を作り、`appendSystemPrompt` の末尾に足す（既存の項目は保つ）。
+5. ログはプロファイルのディレクトリ名と deviceId の有無だけ。メールや指示文は出さない。
+
+## 4. 変更時の注意
+
+- ヘッダーボタンの `label` は静的（"Browser"）。バインド中のプロファイル名は、アイコン部品の中（`BindingIcon`）が設定を購読して出す。SDK 上、`PluginButtonRegistration.update` は命令的なので、設定の変化に追従するラベルにはできない。
+- ヘッダーボタンはワークスペースごとに登録する API（`workspaceId` を渡す）。
+- deviceId は LevelDB の `.log`（memtable に相当する書き込みログ）も読むが、Chrome がまだ書き出していない値は読めない。拡張を入れ直すと deviceId は変わる（それ以外では変わらない）。
+- Chrome のディレクトリには書き込まない。Chrome が動作中でもファイルは読み取りだけで開く。
+- 非公開の内部形式に依存するので、壊れたときは `error` を一覧に出し、指示文は名前ベースにフォールバックする（ADR 0010）。
+- RPC 名・設定 ID は `/^[a-z][a-z0-9._-]*$/`。

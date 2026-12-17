@@ -4,6 +4,7 @@ mu5dvlp の Paseo プラグイン集。各プラグインは `plugins/<name>` �
 
 | ディレクトリ | プラグイン ID | 内容 |
 | --- | --- | --- |
+| [`plugins/browser-profiles`](plugins/browser-profiles) | `browser-profiles` | Chrome プロファイルをワークスペースに紐づけ、Claude in Chrome で正しいブラウザを操作させる |
 | [`plugins/dependabot-dashboard`](plugins/dependabot-dashboard) | `dependabot-dashboard` | 閲覧できる全リポジトリの Dependabot アラートを 1 画面に集約 |
 | [`plugins/docker-dashboard`](plugins/docker-dashboard) | `docker-dashboard` | Docker Compose のプロジェクトとコンテナを一覧し、起動・停止・再起動・ログ表示 |
 | [`plugins/gh-auth-selector`](plugins/gh-auth-selector) | `paseo-gh-auth-selector` | サイドバーから GitHub CLI (`gh`) のアカウントを切り替え |
@@ -15,6 +16,7 @@ mu5dvlp の Paseo プラグイン集。各プラグインは `plugins/<name>` �
 GitHub から（サブディレクトリを指定）:
 
 ```bash
+paseo plugin install git:mu5dvlp/mu5-paseo-plugins:plugins/browser-profiles --ref main
 paseo plugin install git:mu5dvlp/mu5-paseo-plugins:plugins/dependabot-dashboard --ref main
 paseo plugin install git:mu5dvlp/mu5-paseo-plugins:plugins/docker-dashboard --ref main
 paseo plugin install git:mu5dvlp/mu5-paseo-plugins:plugins/gh-auth-selector --ref main
