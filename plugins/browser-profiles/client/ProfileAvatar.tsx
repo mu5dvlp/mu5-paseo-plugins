@@ -8,13 +8,18 @@ type Theme = PluginHostProps["theme"];
 export function ProfileAvatar({ theme, dir, name, size = 24 }: { theme: Theme; dir: string; name: string; size?: number }) {
   const avatars = useAvatars();
   const avatar = avatars.data?.[dir];
-  // 行の中で縮められると楕円になり、cover で上下が切れる。枠を固定し（flexShrink: 0）、
-  // 丸の切り抜きは外側の View（overflow: hidden）で行い、画像は枠いっぱいに敷く。
+  // 行の中で縮められると楕円になるので、枠を固定する（flexShrink: 0）。丸の切り抜きは外側の View で行う。
+  // 画像を通常の配置で置くと数 px 下にずれ、丸の上が欠けて平らに見えた。絶対配置で枠の左上に固定する。
   const round = { width: size, height: size, minWidth: size, minHeight: size, borderRadius: size / 2, flexShrink: 0, overflow: "hidden" as const };
   if (avatar?.image) {
     return (
       <View style={round}>
-        <Image source={{ uri: avatar.image }} resizeMode="cover" style={{ width: size, height: size }} accessibilityIgnoresInvertColors />
+        <Image
+          source={{ uri: avatar.image }}
+          resizeMode="cover"
+          style={{ position: "absolute", top: 0, left: 0, width: size, height: size, margin: 0 }}
+          accessibilityIgnoresInvertColors
+        />
       </View>
     );
   }
