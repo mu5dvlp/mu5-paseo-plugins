@@ -8,7 +8,7 @@ import {
   type AgentRef,
   type PluginSidebarViewProps,
 } from "@getpaseo/plugin/client";
-import { useToast } from "@getpaseo/plugin/client/ui";
+import { Icon, useToast } from "@getpaseo/plugin/client/ui";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import {
   currentTurnKey,
@@ -134,7 +134,15 @@ function FollowUpRow({
   );
 }
 
-export function FollowUpSessions({ view }: { view: PluginSidebarViewProps }) {
+export function FollowUpSessions({
+  view,
+  collapsed,
+  onToggleCollapsed,
+}: {
+  view: PluginSidebarViewProps;
+  collapsed: boolean;
+  onToggleCollapsed(): void;
+}) {
   const workspaces = useWorkspaces({ where: (workspace) => !workspace.background && !workspace.archivingAt });
   const workspaceKeys = new Set(workspaces.map((reference) => reference.key));
   const [drafts, setDrafts] = useState<ReadonlySet<string>>(() => new Set());
@@ -162,14 +170,25 @@ export function FollowUpSessions({ view }: { view: PluginSidebarViewProps }) {
       {available.map((reference) => <DraftObserver key={reference.key} reference={reference} onChange={onDraftChange} />)}
       {sessions.length > 0 ? (
         <View style={{ maxHeight: "38%", flexShrink: 1, marginHorizontal: 8, marginBottom: 4, borderBottomWidth: 1, borderBottomColor: theme.colors.border }}>
-          <Text accessibilityRole="header" style={{ color: theme.colors.foregroundMuted, fontSize: 11, paddingHorizontal: 8, paddingVertical: 4 }}>
-            対応中 ({sessions.length})
-          </Text>
-          <ScrollView style={{ flexGrow: 0, flexShrink: 1 }} keyboardShouldPersistTaps="handled">
-            {sessions.map((reference) => (
-              <FollowUpRow key={reference.key} reference={reference} view={view} hasDraft={drafts.has(reference.key)} />
-            ))}
-          </ScrollView>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`${collapsed ? "Expand" : "Collapse"} 対応中`}
+            accessibilityState={{ expanded: !collapsed }}
+            onPress={onToggleCollapsed}
+            style={{ flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 4, paddingVertical: 4 }}
+          >
+            <Icon name={collapsed ? "ChevronRight" : "ChevronDown"} size={14} color={theme.colors.foregroundMuted} />
+            <Text accessibilityRole="header" style={{ color: theme.colors.foregroundMuted, fontSize: 11 }}>
+              対応中 ({sessions.length})
+            </Text>
+          </Pressable>
+          {collapsed ? null : (
+            <ScrollView style={{ flexGrow: 0, flexShrink: 1 }} keyboardShouldPersistTaps="handled">
+              {sessions.map((reference) => (
+                <FollowUpRow key={reference.key} reference={reference} view={view} hasDraft={drafts.has(reference.key)} />
+              ))}
+            </ScrollView>
+          )}
         </View>
       ) : null}
     </>

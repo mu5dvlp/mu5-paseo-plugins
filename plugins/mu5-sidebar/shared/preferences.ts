@@ -19,3 +19,5 @@ export const layoutPreferences = defineSettings({
 });
 
 export const PINNED_GROUP = "__pinned__";
+/** Key in `collapsed` for the "対応中" (follow-up sessions) section. */
+export const FOLLOW_UP_GROUP = "__follow-up__";

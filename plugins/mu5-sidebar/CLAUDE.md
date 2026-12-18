@@ -9,8 +9,9 @@ Paseo のサイドバービュー「mu5 Sidebar」を追加するプラグイン
 | ファイル | 役割 |
 | --- | --- |
 | `index.client.tsx` | `client.addSidebarView` で `divided-workspaces`、`client.addSettingsScreen` で設定画面を登録する |
-| `index.server.ts` | `project_icon.get` と `project.remove` の RPC ハンドラを登録する |
+| `index.server.ts` | `project_icon.get` と `project.remove` の RPC ハンドラを登録し、対応中セッション用のターンのフックを付ける |
 | `client/divided-workspaces.tsx` | ビュー本体。Pinned、プロジェクトの見出しとワークスペース行、非表示のプロジェクト一覧、設定の読み書き |
+| `client/follow-up-sessions.tsx` | ワークスペース一覧の上の「対応中」セクション `FollowUpSessions`（許可待ち・実行中・未確認・下書きありなどのセッションと「完了」ボタン）。見出しで折りたためる |
 | `client/settings-screen.tsx` | プラグイン設定画面 `SettingsScreen`（非表示ボタンのスイッチ、長い名前の表示方法） |
 | `client/reorderable.tsx` | ドラッグで並べ替える縦リスト `Reorderable`（PanResponder 製）と、並び順の適用・保存用の `applyOrder` / `mergeOrder` |
 | `client/workspace-menu.tsx` | ワークスペースの「…」メニュー（名前変更・ピン留め・ラベル・パス／ブランチ名のコピー・アーカイブ） |
@@ -24,6 +25,8 @@ Paseo のサイドバービュー「mu5 Sidebar」を追加するプラグイン
 | `server/project-icon.ts` | `project_icon.get` のハンドラ。デーモンからプロジェクトを引き、カスタムアイコンは Paseo のホームから読み、無ければ `auto-icon.ts` に任せて data URI で返す |
 | `server/auto-icon.ts` | リポジトリ内のアイコン（`favicon.*`・`icon.png`・`logo.*` など）を Paseo と同じ規則で探す |
 | `server/project-remove.ts` | 同梱の paseo CLI を `execFile` で実行して、プロジェクトを削除する |
+| `server/follow-up.ts` | `agent.turn.before` / `agent.turn.after` のフックで、ターンの ID と返信待ちかをエージェントのメタデータに書く |
+| `shared/follow-up.ts` | 対応中の判定 `followUpStatus` とメタデータのキー |
 | `shared/preferences.ts` | 端末ごとの表示設定 `layoutPreferences` |
 | `shared/options.ts` | 端末ごとの機能スイッチ `sidebarOptions` |
 | `shared/project-icon.ts` | `project_icon.get` の RPC 定義 |
@@ -41,7 +44,7 @@ Paseo のサイドバービュー「mu5 Sidebar」を追加するプラグイン
 ### 表示設定（`layoutPreferences`）
 
 - `defineSettings`、`id: "layout"`、`scope: "device"`、`version: 1`。キーはホストをまたいで一意な ref の key。
-  - `collapsed`: 折りたたんだプロジェクト
+  - `collapsed`: 折りたたんだプロジェクト。「対応中」セクションを折りたたむと `FOLLOW_UP_GROUP`（`"__follow-up__"`）も入る
   - `projectOrder`: プロジェクトの手動の並び順。載っていないものは後ろ
   - `workspaceOrder`: グループ（プロジェクトの key、または `PINNED_GROUP`）ごとのワークスペースの並び順。載っていないものは前
   - `hidden`: 非表示にしたプロジェクト

@@ -13,7 +13,7 @@ import {
 import { Icon } from "@getpaseo/plugin/client/ui";
 import type { PluginWorkspaceSnapshot } from "@getpaseo/plugin";
 import { sidebarOptions } from "../shared/options";
-import { layoutPreferences, PINNED_GROUP } from "../shared/preferences";
+import { FOLLOW_UP_GROUP, layoutPreferences, PINNED_GROUP } from "../shared/preferences";
 import { useChatTitle } from "./chat-title";
 import { FollowUpSessions } from "./follow-up-sessions";
 import { ProjectIcon } from "./project-icon";
@@ -614,7 +614,11 @@ export function DividedWorkspaces(view: ViewProps) {
       >
         ワークスペース
       </Text>
-      <FollowUpSessions view={view} />
+      <FollowUpSessions
+        view={view}
+        collapsed={prefs.collapsed.includes(FOLLOW_UP_GROUP)}
+        onToggleCollapsed={() => api.toggleCollapsed(FOLLOW_UP_GROUP)}
+      />
       <ScrollView style={{ flex: 1, minHeight: 0 }} scrollEnabled={!dragging} contentContainerStyle={{ paddingBottom: 12 }}>
         {pinned.length ? (
           <View>
