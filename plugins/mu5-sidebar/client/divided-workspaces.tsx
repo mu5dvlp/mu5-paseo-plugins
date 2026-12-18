@@ -15,6 +15,7 @@ import type { PluginWorkspaceSnapshot } from "@getpaseo/plugin";
 import { sidebarOptions } from "../shared/options";
 import { layoutPreferences, PINNED_GROUP } from "../shared/preferences";
 import { useChatTitle } from "./chat-title";
+import { FollowUpSessions } from "./follow-up-sessions";
 import { ProjectIcon } from "./project-icon";
 import { useQuickWorkspace } from "./quick-workspace";
 import { StatusIndicator } from "./status-indicator";
@@ -600,20 +601,21 @@ export function DividedWorkspaces(view: ViewProps) {
 
   return (
     <PrefsContext.Provider value={api}>
-      <ScrollView scrollEnabled={!dragging} contentContainerStyle={{ paddingBottom: 12 }}>
-        <Text
-          accessibilityRole="header"
-          style={{
-            color: view.theme.colors.foregroundMuted,
-            fontSize: 11,
-            fontWeight: "600",
-            paddingHorizontal: ROW_PADDING + 4,
-            paddingTop: 8,
-            paddingBottom: 4,
-          }}
-        >
-          ワークスペース
-        </Text>
+      <Text
+        accessibilityRole="header"
+        style={{
+          color: view.theme.colors.foregroundMuted,
+          fontSize: 11,
+          fontWeight: "600",
+          paddingHorizontal: ROW_PADDING + 4,
+          paddingTop: 8,
+          paddingBottom: 4,
+        }}
+      >
+        ワークスペース
+      </Text>
+      <FollowUpSessions view={view} />
+      <ScrollView style={{ flex: 1, minHeight: 0 }} scrollEnabled={!dragging} contentContainerStyle={{ paddingBottom: 12 }}>
         {pinned.length ? (
           <View>
             <Text accessibilityRole="header" style={heading}>
