@@ -39,3 +39,4 @@
 | [0009](0009-git-graph-branch-and-cherry-pick.md) | git-graph にブランチの作成・チェックアウト・削除と cherry-pick、コミット検索を足す | 採用 |
 | [0010](0010-browser-profiles-chrome-internals.md) | browser-profiles は Chrome の拡張ストレージ (LevelDB) を読んで deviceId を得る | 採用 |
 | [0011](0011-activity-monitor-schedules-via-cli.md) | activity-monitor は予定のスケジュールを paseo CLI から読む | 採用 |
+| [0012](0012-sidebar-pull-requests-via-gh.md) | mu5-sidebar はワークスペースの PR を、プロジェクト単位の `gh pr list` で取りブランチ名で対応づける | 採用 |

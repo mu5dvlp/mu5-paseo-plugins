@@ -22,6 +22,12 @@ export function SettingsScreen({ theme }: PluginSurfaceProps) {
             value={values.showHideButton}
             onValueChange={(showHideButton) => void settings.save({ ...values, showHideButton }, revision)}
           />
+          <SettingsSwitch
+            label="ワークスペースに関連する PR を表示"
+            hint="ワークスペースのブランチに対応する GitHub の PR を、状態（オープン・ドラフト・マージ済み・クローズ）の色つきで出します。デーモンのマシンで gh を実行します。"
+            value={values.showPullRequests}
+            onValueChange={(showPullRequests) => void settings.save({ ...values, showPullRequests }, revision)}
+          />
           <SettingsSelect
             label="長い名前"
             hint="プロジェクト名とワークスペース名が幅に収まらないときの表示です。"

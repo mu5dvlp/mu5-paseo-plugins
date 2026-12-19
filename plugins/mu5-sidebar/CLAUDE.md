@@ -9,7 +9,7 @@ Paseo のサイドバービュー「mu5 Sidebar」を追加するプラグイン
 | ファイル | 役割 |
 | --- | --- |
 | `index.client.tsx` | `client.addSidebarView` で `divided-workspaces`、`client.addSettingsScreen` で設定画面を登録する |
-| `index.server.ts` | `project_icon.get` と `project.remove` の RPC ハンドラを登録し、対応中セッション用のターンのフックを付ける |
+| `index.server.ts` | `project_icon.get`・`project.remove`・`pull_requests.list` の RPC ハンドラを登録し、対応中セッション用のターンのフックを付ける |
 | `client/divided-workspaces.tsx` | ビュー本体。Pinned、プロジェクトの見出しとワークスペース行、非表示のプロジェクト一覧、設定の読み書き |
 | `client/follow-up-sessions.tsx` | ワークスペース一覧の上の「対応中」セクション `FollowUpSessions`（許可待ち・実行中・未確認・下書きありなどのセッションと「完了」ボタン）。見出しで折りたためる |
 | `client/settings-screen.tsx` | プラグイン設定画面 `SettingsScreen`（非表示ボタンのスイッチ、長い名前の表示方法） |
@@ -17,6 +17,7 @@ Paseo のサイドバービュー「mu5 Sidebar」を追加するプラグイン
 | `client/workspace-menu.tsx` | ワークスペースの「…」メニュー（名前変更・ピン留め・ラベル・パス／ブランチ名のコピー・アーカイブ） |
 | `client/remove-project.tsx` | プロジェクト削除の確認ダイアログ `RemoveProjectDialog`（`project.remove` RPC を呼ぶ） |
 | `client/project-icon.tsx` | プロジェクトアイコン。RPC で取得し、無ければ頭文字を出す |
+| `client/pull-request.tsx` | フック `useWorkspacePullRequest`（`pull_requests.list` を react-query で取り、ブランチに合う PR を選ぶ）と、PR の行 `PullRequestLine` |
 | `client/status-indicator.tsx` | ワークスペースの状態表示（実行中のスピナー、入力待ち・失敗・完了の色付きの点） |
 | `client/quick-workspace.ts` | フック `useQuickWorkspace`。見出しの `+` で、ワークスペースとエージェント・ターミナルを作って開く |
 | `client/chat-title.ts` | フック `useChatTitle`。名前が未設定のワークスペースに出す、最初のチャットのタイトル |
@@ -24,12 +25,14 @@ Paseo のサイドバービュー「mu5 Sidebar」を追加するプラグイン
 | `client/web.ts` | アプリ内ルートへの遷移（プロジェクト設定を開く） |
 | `server/project-icon.ts` | `project_icon.get` のハンドラ。デーモンからプロジェクトを引き、カスタムアイコンは Paseo のホームから読み、無ければ `auto-icon.ts` に任せて data URI で返す |
 | `server/auto-icon.ts` | リポジトリ内のアイコン（`favicon.*`・`icon.png`・`logo.*` など）を Paseo と同じ規則で探す |
+| `server/pull-requests.ts` | `pull_requests.list` のハンドラ。プロジェクトのルートで `gh pr list` を実行して PR の一覧を返す |
 | `server/project-remove.ts` | 同梱の paseo CLI を `execFile` で実行して、プロジェクトを削除する |
 | `server/follow-up.ts` | `agent.turn.before` / `agent.turn.after` のフックで、ターンの ID と返信待ちかをエージェントのメタデータに書く |
 | `shared/follow-up.ts` | 対応中の判定 `followUpStatus` とメタデータのキー |
 | `shared/preferences.ts` | 端末ごとの表示設定 `layoutPreferences` |
 | `shared/options.ts` | 端末ごとの機能スイッチ `sidebarOptions` |
 | `shared/project-icon.ts` | `project_icon.get` の RPC 定義 |
+| `shared/pull-requests.ts` | `pull_requests.list` の RPC 定義 |
 | `shared/project-remove.ts` | `project.remove` の RPC 定義とプロジェクト ID の正規表現 |
 
 ## 3. データの流れ
@@ -56,6 +59,7 @@ Paseo のサイドバービュー「mu5 Sidebar」を追加するプラグイン
 
 - `defineSettings`、`id: "options"`、`scope: "device"`、`version: 1`（サーバー側の登録は不要）。`layoutPreferences` とは別の定義。
   - `showHideButton`: 見出しの非表示ボタン（目のアイコン）を出すか。既定は `false`
+  - `showPullRequests`: ワークスペースの行にブランチの PR を出すか。既定は `true`（バージョンは上げず `.default` で補う）。読み込み前は `false`（クエリを早まって発行しないため）
   - `textOverflow`: 長い名前を `"truncate"`（1 行で切り詰め、既定）か `"wrap"`（折り返し）で出すか。プロジェクト名・ワークスペース名とその下の詳細（ブランチ名など）・非表示一覧の名前に効く
 - 編集はプラグイン設定画面（`client/settings-screen.tsx`、`addSettingsScreen`）のスイッチ。保存失敗は画面に出す。
 - `DividedWorkspaces` が `useSettings(sidebarOptions)` で読み、`PrefsContext` の `showHideButton` と `nameLines`（`numberOfLines` に渡す値。切り詰めは `1`、折り返しは `undefined`）として渡す。読み込み前は `false` と `1`。
@@ -93,6 +97,16 @@ Paseo のサイドバービュー「mu5 Sidebar」を追加するプラグイン
   - `projectCustomIconRevision` があれば、`<PASEO_HOME or ~/.paseo>/projects/icons/<sha256(projectId)>.bin` を読み、先頭のバイトから MIME を判定して data URI を返す。1 MiB を超えるもの、判定できないもの、ファイルが無いものは `{ uri: null }`。
   - 無ければ、`server/auto-icon.ts` が Paseo デーモンと同じ規則でリポジトリ内のアイコンを探す（`public` / `static` / `assets` などの優先ディレクトリ → `packages/*`・`apps/*` → ルート直下の順。ファイル名の優先順位、無視するディレクトリ、32 KiB 以下、正方形のみ、ICO は最大の PNG フレームを使う、といった規則も同じ）。見つけたファイルの realpath がプロジェクトのルートの外なら使わない。ルートが絶対パスでない場合も探さない。
 
+### ワークスペースの PR 表示
+
+- サーバー（`server/pull-requests.ts`）: `paseo.projects.list()` から `projectId` のルートを引き（クライアントからパスは受け取らない。無い・絶対パスでないときは空）、そのルートを cwd に `gh pr list --state all --limit 100 --json number,title,url,state,isDraft,headRefName,isCrossRepository,updatedAt` を `execFile`（引数配列、20 秒、シェルなし）で実行する。`gh` は PATH → `FALLBACK_PATHS`（gh-auth-selector と同じ一覧を複製）の順に探す。
+- `isCrossRepository: true`（フォークの PR）は捨てる（ヘッド名がローカルのブランチと偶然一致するのを避ける）。状態は `OPEN`+`isDraft` → `draft`、`OPEN` → `open`、`MERGED` → `merged`、`CLOSED` → `closed`。
+- 失敗（gh が無い・GitHub のリポジトリでない・未ログイン・JSON が不正）は投げず `{ pullRequests: [], error }`（短い 1 行、トークンは含めない）で返し、`console.error` を 1 回出す。クライアントはエラーのとき何も出さない。
+- クライアント（`client/pull-request.tsx`）: キー `["pull-requests", hostId, projectId]`、`staleTime` 60 秒、`refetchInterval` 120 秒。1 プロジェクトにつき 1 クエリで、同じプロジェクトの全行が react-query のキャッシュを共有する。`showPullRequests` が off、または `workspace.branch` が null のときは無効。
+- 対応づけ: `headRefName === workspace.branch` の PR のうち、open / draft を merged / closed より優先し、同じなら `updatedAt` が新しいもの。
+- 表示: 行のタイトル・詳細の下に Lucide アイコン（draft `GitPullRequestDraft`、open `GitPullRequest`、merged `GitMerge`、closed `GitPullRequestClosed`）と `#番号 タイトル`。色は open `statusSuccess`、draft `foregroundMuted`、merged は固定の `#a371f7`（テーマにトークンが無い）、closed `statusDanger`。押すと `Linking.openURL`。web では `onClick` の `stopPropagation` で行の遷移を止める。
+- 取得は直近 100 件までなので、古いブランチの PR は一致しないことがある（`docs/adr/0012-sidebar-pull-requests-via-gh.md`）。
+
 ### ワークスペースのメニュー
 
 - `paseo.workspaces.ref(reference)` の操作（`rename` / `setPinned` / `setLabel` / `archive` など）を `useMutation` で実行する。
@@ -116,6 +130,7 @@ Paseo のサイドバービュー「mu5 Sidebar」を追加するプラグイン
 - `+` で作るワークスペースはプロンプトなしで作るので、Paseo が最初のプロンプトから付ける自動命名は働かず、Paseo 側の名前はブランチ名などの既定のままになる。このビューでは最初のチャットのタイトルを表示名にして補っている。既定のサイドバーでは補われない。名前は「…」メニューで変更できる。
 - `+` は使わなくてもエージェントを 1 つ作り、権限モードなども直近のエージェントから引き継ぐ（`docs/adr/0004-quick-workspace-idle-agent.md`）。
 - プロジェクトの削除は同梱の paseo CLI（`PASEO_CLI`）の `project ls` / `project delete` に依存する。CLI の引数や出力が変わると削除できなくなる（エラーを toast で出す）。`useRpc` は送り先のホストを選べず、RPC はアプリが選んだホストに届くので、別ホストのプロジェクトは削除できない（サーバーが自分のデーモンに無い ID を拒否する）。
+- PR 表示はデーモンのマシンに `gh` があり、リポジトリを見られるアカウントでログイン済みであることが前提。GitHub のみ。RPC はアプリが選んだホストに届く。
 - 設定は端末ごとなので、別の端末では折りたたみ・並び順・非表示が引き継がれない。
 
 ## 5. 変更時の注意

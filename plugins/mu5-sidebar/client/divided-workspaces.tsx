@@ -16,6 +16,7 @@ import { sidebarOptions } from "../shared/options";
 import { FOLLOW_UP_GROUP, layoutPreferences, PINNED_GROUP } from "../shared/preferences";
 import { useChatTitle } from "./chat-title";
 import { FollowUpSessions } from "./follow-up-sessions";
+import { PullRequestLine, useWorkspacePullRequest } from "./pull-request";
 import { ProjectIcon } from "./project-icon";
 import { useQuickWorkspace } from "./quick-workspace";
 import { StatusIndicator } from "./status-indicator";
@@ -48,6 +49,7 @@ interface Prefs {
 interface PrefsApi {
   prefs: Prefs;
   showHideButton: boolean;
+  showPullRequests: boolean;
   /** `numberOfLines` for names: 1 truncates with an ellipsis, undefined wraps. */
   nameLines: 1 | undefined;
   toggleCollapsed(key: string): void;
@@ -131,7 +133,8 @@ function WorkspaceRow({
 }) {
   const workspace = useWorkspace(reference);
   const chatTitle = useChatTitle(reference);
-  const { openMenu, nameLines } = usePrefs();
+  const { openMenu, nameLines, showPullRequests } = usePrefs();
+  const pullRequest = useWorkspacePullRequest(workspace, showPullRequests);
   const [hovered, setHovered] = useState(false);
   const onMenu = useCallback(() => openMenu(reference), [openMenu, reference]);
   // Right-click on web/desktop. react-native-web forwards onContextMenu; native types omit it.
@@ -198,6 +201,7 @@ function WorkspaceRow({
               {detail}
             </Text>
           ) : null}
+          {pullRequest ? <PullRequestLine pullRequest={pullRequest} theme={view.theme} numberOfLines={nameLines} /> : null}
         </View>
         {workspace.diffStat && (workspace.diffStat.additions || workspace.diffStat.deletions) ? (
           <Text style={styles.detail}>
@@ -510,6 +514,7 @@ export function DividedWorkspaces(view: ViewProps) {
   const settings = useSettings(layoutPreferences);
   const options = useSettings(sidebarOptions);
   const showHideButton = options.status === "ready" && options.values.showHideButton;
+  const showPullRequests = options.status === "ready" && options.values.showPullRequests;
   const nameLines = options.status === "ready" && options.values.textOverflow === "wrap" ? undefined : 1;
   const [dragging, setDragging] = useState(false);
   const [menuFor, setMenuFor] = useState<WorkspaceRef | null>(null);
@@ -548,6 +553,7 @@ export function DividedWorkspaces(view: ViewProps) {
     () => ({
       prefs,
       showHideButton,
+      showPullRequests,
       nameLines,
       setDragging,
       openMenu: setMenuFor,
@@ -576,7 +582,7 @@ export function DividedWorkspaces(view: ViewProps) {
           workspaceOrder: { ...c.workspaceOrder, [group]: mergeOrder(keys, c.workspaceOrder[group] ?? []) },
         })),
     }),
-    [prefs, showHideButton, nameLines, save],
+    [prefs, showHideButton, showPullRequests, nameLines, save],
   );
 
   const orderedProjects = useMemo(
