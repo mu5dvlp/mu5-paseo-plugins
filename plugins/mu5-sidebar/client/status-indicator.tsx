@@ -5,7 +5,7 @@ import { Animated, Easing, Platform, View } from "react-native";
 
 const SIZE = 10;
 
-function Spinner({ color }: { color: string }) {
+function Spinner({ color, label = "Running" }: { color: string; label?: string }) {
   const spin = useRef(new Animated.Value(0)).current;
   useEffect(() => {
     const loop = Animated.loop(
@@ -22,7 +22,7 @@ function Spinner({ color }: { color: string }) {
   const rotate = spin.interpolate({ inputRange: [0, 1], outputRange: ["0deg", "360deg"] });
   return (
     <Animated.View
-      accessibilityLabel="Running"
+      accessibilityLabel={label}
       style={{
         width: SIZE,
         height: SIZE,
@@ -36,12 +36,15 @@ function Spinner({ color }: { color: string }) {
   );
 }
 
-/** Workspace status: blue spinner while running, colored dot otherwise. */
+/** Workspace status: blue spinner while running (or with background work and nothing needing the user), colored dot otherwise. */
 export function StatusIndicator({
   indicator,
+  backgroundWork = false,
   theme,
 }: {
   indicator: WorkspaceIndicator;
+  /** An agent still has shells/monitors running after its turn. */
+  backgroundWork?: boolean;
   theme: PluginSidebarViewProps["theme"];
 }) {
   const c = theme.colors;
@@ -60,6 +63,14 @@ export function StatusIndicator({
         : indicator === "attention"
           ? c.statusSuccess
           : null;
+  // Idle but background work is live: same spinner. Colored dots (user action needed) win.
+  if (!color && backgroundWork) {
+    return (
+      <View style={{ width: SIZE, height: SIZE }}>
+        <Spinner color={c.accent} label="Background work running" />
+      </View>
+    );
+  }
   return (
     <View style={{ width: SIZE, height: SIZE, alignItems: "center", justifyContent: "center" }}>
       {/* Idle: a hollow ring. `border` is too faint on dark themes, so use the muted text color. */}

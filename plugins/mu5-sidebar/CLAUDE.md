@@ -18,7 +18,7 @@ Paseo のサイドバービュー「mu5 Sidebar」を追加するプラグイン
 | `client/remove-project.tsx` | プロジェクト削除の確認ダイアログ `RemoveProjectDialog`（`project.remove` RPC を呼ぶ） |
 | `client/project-icon.tsx` | プロジェクトアイコン。RPC で取得し、無ければ頭文字を出す |
 | `client/pull-request.tsx` | フック `useWorkspacePullRequest`（`pull_requests.list` を react-query で取り、ブランチに合う PR を選ぶ）と、PR の行 `PullRequestLine` |
-| `client/status-indicator.tsx` | ワークスペースの状態表示（実行中のスピナー、入力待ち・失敗・完了の色付きの点、待機中は `foregroundMuted` の中抜きの丸） |
+| `client/status-indicator.tsx` | ワークスペースの状態表示（実行中のスピナー、入力待ち・失敗・完了の色付きの点、待機中は `foregroundMuted` の中抜きの丸。待機中でもバックグラウンド作業があれば青いスピナー） |
 | `client/quick-workspace.ts` | フック `useQuickWorkspace`。見出しの `+` で、ワークスペースとエージェント・ターミナルを作って開く |
 | `client/chat-title.ts` | フック `useChatTitle`。名前が未設定のワークスペースに出す、最初のチャットのタイトル |
 | `client/errors.ts` | エラー文言の整形 `errorMessage` |
@@ -42,6 +42,7 @@ Paseo のサイドバービュー「mu5 Sidebar」を追加するプラグイン
 - `useProjects({ orderBy: "displayName" })` で全プロジェクト、`useWorkspaces` でワークスペースを取る。
 - 表示するのは `!background && !archivingAt` のワークスペースだけ。ピン留めされたものは Pinned に、それ以外は所属プロジェクトの下に出る。
 - 表示名は `workspace.title ?? 最初のチャットのタイトル ?? workspace.name`（`useChatTitle`）。最初のチャットは、そのワークスペースの `background` でなく親の無いエージェントのうち、タイトルが空でない最も古いもの。アーカイブ済みのエージェントはクライアント状態に無いので、最初のチャットをアーカイブすると次のチャット、無ければ既定の名前に戻る。表示だけで Paseo 側の名前は変えない（`setTitle` を呼ばない）ので、既定のサイドバーではブランチ名のまま。並び順（`sortWorkspaces`）には影響しない。
+- 状態の丸は `workspace.indicator` で決まるが、`running` 以外で入力待ち・失敗・完了の色付きの点が出ない（待機中）ときに、そのワークスペースの `background` でないエージェントのどれかが `backgroundWork.count > 0` なら、青いスピナーにする（`WorkspaceRow` が `useAgents` の `where` で該当するものだけ取り、`StatusIndicator` の `backgroundWork`）。詳細テキスト（待機中）は変えない。
 - 手動の並び順が無いワークスペースは `lastPromptAt`（無ければ `createdAt`）の新しい順、同じなら名前順。
 
 ### 表示設定（`layoutPreferences`）

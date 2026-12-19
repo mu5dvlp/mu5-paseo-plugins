@@ -12,7 +12,7 @@ The plugin adds a sidebar view named "mu5 Sidebar". Select it in Settings > Side
 - Workspaces indented under their project heading.
 - Pinned workspaces listed at the top.
 - Project icon (the custom icon set in Paseo, the icon Paseo picks automatically from the repository, or the first letter of the project name).
-- Workspace status: blue spinner while running, colored dot for needs input, failed, or finished.
+- Workspace status: blue spinner while running, colored dot for needs input, failed, or finished. An idle workspace whose agent still has background shells or monitors running also shows the blue spinner.
 - Drag the grip (shown on hover, or always on touch layouts) to reorder projects, and workspaces within a project or the pinned list. The order is stored on this device.
 - A … button on each workspace (also right-click, or long press on touch) opens actions: rename, pin or unpin, labels, copy path, copy branch name, and archive (with confirmation). Mark as read or unread, open folder, and multi-select are not available to plugins.
 - A settings button on each project heading opens its project settings.

@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useMemo, useState } from "react";
 import { ActivityIndicator, Platform, Pressable, ScrollView, Text, View, type GestureResponderHandlers } from "react-native";
 import {
+  useAgents,
   useProject,
   useProjects,
   useSettings,
@@ -136,6 +137,13 @@ function WorkspaceRow({
 }) {
   const workspace = useWorkspace(reference);
   const chatTitle = useChatTitle(reference);
+  // Shells/monitors an agent left running after its turn. Only matching refs are returned, so unrelated agent changes don't re-render the row.
+  const backgroundWork =
+    useAgents({
+      hosts: [reference.hostId],
+      where: (agent) =>
+        agent.workspace.key === reference.key && !agent.background && agent.backgroundWork.count > 0,
+    }).length > 0;
   const { openMenu, workspaceNameLines, branchLines, pullRequestTitleLines, showPullRequests } = usePrefs();
   const pullRequest = useWorkspacePullRequest(workspace, showPullRequests);
   const [hovered, setHovered] = useState(false);
@@ -194,7 +202,7 @@ function WorkspaceRow({
         {...contextMenu}
         style={styles.row}
       >
-        <StatusIndicator indicator={workspace.indicator} theme={view.theme} />
+        <StatusIndicator indicator={workspace.indicator} backgroundWork={backgroundWork} theme={view.theme} />
         <View style={styles.body}>
           <Text numberOfLines={workspaceNameLines} style={styles.title}>
             {title}
