@@ -29,5 +29,7 @@ export const sidebarOptions = defineSettings({
     workspaceNameOverflow: z.enum(["truncate", "wrap"]).default("truncate"),
     branchOverflow: z.enum(["truncate", "wrap"]).default("truncate"),
     pullRequestTitleOverflow: z.enum(["truncate", "wrap"]).default("truncate"),
+    /** Scale of every text size in the sidebar view, as a string for SettingsSelect ("1" = 100%). */
+    textScale: z.enum(["0.9", "1", "1.1", "1.2", "1.35", "1.5"]).default("1"),
   }),
 });

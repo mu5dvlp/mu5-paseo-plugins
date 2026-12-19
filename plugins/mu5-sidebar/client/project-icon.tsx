@@ -4,16 +4,21 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Image, Text, View } from "react-native";
 import { projectIconRpc } from "../shared/project-icon";
+import { scaled } from "./text-scale";
 
-const SIZE = 16;
+const BASE_SIZE = 16;
 
 export function ProjectIcon({
   project,
   theme,
+  textScale = 1,
 }: {
   project: PluginProjectSnapshot;
   theme: PluginSidebarViewProps["theme"];
+  /** Sidebar text scale; the box grows with it (never below 16) so the initial letter fits. */
+  textScale?: number;
 }) {
+  const SIZE = Math.max(BASE_SIZE, scaled(textScale, BASE_SIZE));
   const getIcon = useRpc(projectIconRpc);
   const [failed, setFailed] = useState(false);
   const icon = useQuery({
@@ -49,7 +54,7 @@ export function ProjectIcon({
         justifyContent: "center",
       }}
     >
-      <Text style={{ color: theme.colors.foregroundMuted, fontSize: 9, fontWeight: "700", lineHeight: 11 }}>
+      <Text style={{ color: theme.colors.foregroundMuted, fontSize: scaled(textScale, 9), fontWeight: "700", lineHeight: scaled(textScale, 11) }}>
         {initial}
       </Text>
     </View>

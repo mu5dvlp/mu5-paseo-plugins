@@ -9,6 +9,15 @@ const OVERFLOW_OPTIONS: { label: string; value: "truncate" | "wrap" }[] = [
   { label: "折り返す", value: "wrap" },
 ];
 
+const TEXT_SCALE_OPTIONS: { label: string; value: "0.9" | "1" | "1.1" | "1.2" | "1.35" | "1.5" }[] = [
+  { label: "90%", value: "0.9" },
+  { label: "100%（標準）", value: "1" },
+  { label: "110%", value: "1.1" },
+  { label: "120%", value: "1.2" },
+  { label: "135%", value: "1.35" },
+  { label: "150%", value: "1.5" },
+];
+
 export function SettingsScreen({ theme }: PluginSurfaceProps) {
   const settings = useSettings(sidebarOptions);
 
@@ -60,6 +69,13 @@ export function SettingsScreen({ theme }: PluginSurfaceProps) {
             value={values.pullRequestTitleOverflow}
             options={OVERFLOW_OPTIONS}
             onValueChange={(pullRequestTitleOverflow) => void settings.save({ ...values, pullRequestTitleOverflow }, revision)}
+          />
+          <SettingsSelect
+            label="文字の大きさ"
+            hint="サイドバーの文字の大きさです。"
+            value={values.textScale}
+            options={TEXT_SCALE_OPTIONS}
+            onValueChange={(textScale) => void settings.save({ ...values, textScale }, revision)}
           />
         </SettingsCard>
       </SettingsSection>

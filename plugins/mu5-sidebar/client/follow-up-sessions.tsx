@@ -17,6 +17,7 @@ import {
   importedMetadataKey,
   needsImport,
 } from "../shared/follow-up";
+import { scaled } from "./text-scale";
 
 const labels = {
   permission: "許可待ち",
@@ -59,10 +60,12 @@ function FollowUpRow({
   reference,
   view,
   hasDraft,
+  textScale,
 }: {
   reference: AgentRef;
   view: PluginSidebarViewProps;
   hasDraft: boolean;
+  textScale: number;
 }) {
   const session = useAgent(reference, (agent) => ({
     title: agent.title?.trim() || agent.id.slice(0, 8),
@@ -113,8 +116,8 @@ function FollowUpRow({
         onPress={() => view.navigation.openAgent(reference)}
         style={{ flex: 1, minWidth: 0, paddingVertical: 6, paddingHorizontal: 8, gap: 2 }}
       >
-        <Text numberOfLines={1} style={{ color: theme.colors.foreground, fontSize: 12 }}>{title}</Text>
-        <Text style={{ color: theme.colors[statusColors[status]], fontSize: 11 }}>
+        <Text numberOfLines={1} style={{ color: theme.colors.foreground, fontSize: scaled(textScale, 12) }}>{title}</Text>
+        <Text style={{ color: theme.colors[statusColors[status]], fontSize: scaled(textScale, 11) }}>
           {labels[status]}
         </Text>
       </Pressable>
@@ -127,7 +130,7 @@ function FollowUpRow({
           onPress={() => void markDone()}
           style={{ paddingVertical: 8, paddingHorizontal: 8 }}
         >
-          <Text style={{ color: theme.colors.foregroundMuted, fontSize: 11 }}>完了</Text>
+          <Text style={{ color: theme.colors.foregroundMuted, fontSize: scaled(textScale, 11) }}>完了</Text>
         </Pressable>
       ) : null}
     </View>
@@ -136,10 +139,12 @@ function FollowUpRow({
 
 export function FollowUpSessions({
   view,
+  textScale,
   collapsed,
   onToggleCollapsed,
 }: {
   view: PluginSidebarViewProps;
+  textScale: number;
   collapsed: boolean;
   onToggleCollapsed(): void;
 }) {
@@ -178,14 +183,14 @@ export function FollowUpSessions({
             style={{ flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 4, paddingVertical: 4 }}
           >
             <Icon name={collapsed ? "ChevronRight" : "ChevronDown"} size={14} color={theme.colors.foregroundMuted} />
-            <Text accessibilityRole="header" style={{ color: theme.colors.foregroundMuted, fontSize: 11 }}>
+            <Text accessibilityRole="header" style={{ color: theme.colors.foregroundMuted, fontSize: scaled(textScale, 11) }}>
               対応中 ({sessions.length})
             </Text>
           </Pressable>
           {collapsed ? null : (
             <ScrollView style={{ flexGrow: 0, flexShrink: 1 }} keyboardShouldPersistTaps="handled">
               {sessions.map((reference) => (
-                <FollowUpRow key={reference.key} reference={reference} view={view} hasDraft={drafts.has(reference.key)} />
+                <FollowUpRow key={reference.key} reference={reference} view={view} hasDraft={drafts.has(reference.key)} textScale={textScale} />
               ))}
             </ScrollView>
           )}

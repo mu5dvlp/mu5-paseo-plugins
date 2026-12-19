@@ -12,7 +12,8 @@ Paseo のサイドバービュー「mu5 Sidebar」を追加するプラグイン
 | `index.server.ts` | `project_icon.get`・`project.remove`・`pull_requests.list` / `pull_request.get` の RPC ハンドラを登録し、対応中セッション用のターンのフックを付ける |
 | `client/divided-workspaces.tsx` | ビュー本体。Pinned、プロジェクトの見出しとワークスペース行、非表示のプロジェクト一覧、設定の読み書き |
 | `client/follow-up-sessions.tsx` | ワークスペース一覧の上の「対応中」セクション `FollowUpSessions`（許可待ち・実行中・未確認・下書きありなどのセッションと「完了」ボタン）。見出しで折りたためる |
-| `client/settings-screen.tsx` | プラグイン設定画面 `SettingsScreen`（非表示ボタンのスイッチ、名前・ブランチ・PR タイトルの切り詰め／折り返し） |
+| `client/settings-screen.tsx` | プラグイン設定画面 `SettingsScreen`（非表示ボタンのスイッチ、名前・ブランチ・PR タイトルの切り詰め/折り返し、文字の大きさ） |
+| `client/text-scale.ts` | 文字の大きさの倍率をかける `scaled(textScale, n)` |
 | `client/reorderable.tsx` | ドラッグで並べ替える縦リスト `Reorderable`（PanResponder 製）と、並び順の適用・保存用の `applyOrder` / `mergeOrder` |
 | `client/workspace-menu.tsx` | ワークスペースの「…」メニュー（名前変更・ピン留め・ラベル・パス／ブランチ名のコピー・アーカイブ） |
 | `client/remove-project.tsx` | プロジェクト削除の確認ダイアログ `RemoveProjectDialog`（`project.remove` RPC を呼ぶ） |
@@ -62,9 +63,10 @@ Paseo のサイドバービュー「mu5 Sidebar」を追加するプラグイン
   - `showHideButton`: 見出しの非表示ボタン（目のアイコン）を出すか。既定は `false`
   - `showPullRequests`: ワークスペースの行にブランチの PR を出すか。既定は `true`（バージョンは上げず `.default` で補う）。読み込み前は `false`（クエリを早まって発行しないため）
   - `projectNameOverflow` / `workspaceNameOverflow` / `branchOverflow` / `pullRequestTitleOverflow`: それぞれ長い文字を `"truncate"`（1 行で切り詰め、既定）か `"wrap"`（折り返し）で出すか。対象は順に、プロジェクト名（見出しと非表示一覧）・ワークスペース名・その下の詳細（ブランチ名または状態の表示）・PR タイトル
+  - `textScale`: サイドバーの文字の大きさの倍率。`"0.9" | "1" | "1.1" | "1.2" | "1.35" | "1.5"`（`SettingsSelect` が文字列の値を扱うため文字列で持つ）。既定は `"1"`（100%）。バージョンは上げず `.default` で補うので、v1 から `migrate` した値にも既定が入る
   - バージョン 2: v1 の単一の `textOverflow` を廃止。`migrate` が v1 の `textOverflow` の値を 4 つの新フィールドすべてに引き継ぎ、他のフィールドはそのまま残す
 - 編集はプラグイン設定画面（`client/settings-screen.tsx`、`addSettingsScreen`）のスイッチ。保存失敗は画面に出す。
-- `DividedWorkspaces` が `useSettings(sidebarOptions)` で読み、`PrefsContext` の `showHideButton`、`projectNameLines` / `workspaceNameLines` / `branchLines` / `pullRequestTitleLines`（`numberOfLines` に渡す値。切り詰めは `1`、折り返しは `undefined`）として渡す。読み込み前は `false` と、すべて `1`。
+- `DividedWorkspaces` が `useSettings(sidebarOptions)` で読み、`PrefsContext` の `showHideButton`、`projectNameLines` / `workspaceNameLines` / `branchLines` / `pullRequestTitleLines`（`numberOfLines` に渡す値。切り詰めは `1`、折り返しは `undefined`）として渡す。読み込み前は `false` と、すべて `1`。`textScale` は数値（`Number(values.textScale)`、読み込み前は `1`）を `PrefsContext` に入れる。`client/text-scale.ts` の `scaled(textScale, n)` が `Math.round(n * textScale)` を返し、ビューの `fontSize` / `lineHeight` はすべてこれを通す。`FollowUpSessions` と `PullRequestLine` は `PrefsContext` の外の部品なので `textScale` を props で受け取る。`ProjectIcon` は `textScale` の props で枠を `max(16, scaled(16))` に広げる（頭文字がはみ出さないように。画像のアイコンも同じ大きさ）。ポップオーバーのメニュー・ダイアログと設定画面は拡大しない。
 
 ### 並べ替え
 
@@ -145,4 +147,5 @@ Paseo のサイドバービュー「mu5 Sidebar」を追加するプラグイン
 - `PaseoAgentConfig`（`client/quick-workspace.ts`）は `@getpaseo/client` から import せず、`getPaseoClient` の戻り値の `agents.create` の引数から導いている。直接 import すると GitHub からのインストールでビルドに失敗する（`docs/history/2026-12-11-git-install-without-node-modules.md`）。
 - 型チェックは DOM ライブラリ無しで通している。`window` などを使うときは `client/web.ts` のように必要な分だけ宣言する。
 - react-native-web 専用のプロパティ（`onContextMenu`、`cursor` など）は `Platform.OS === "web"` のときだけ渡し、型は `as object` で逃がしている。
+- サイドバービューに文字を足すときは、`fontSize` / `lineHeight` に直接数値を書かず `scaled(textScale, n)` を使い、スタイルを `useMemo` で作る場合は依存に `textScale` を入れる。
 - 機能を変えたら `README.md`（日本語）と `OVERVIEW.md`（英語）も更新する。

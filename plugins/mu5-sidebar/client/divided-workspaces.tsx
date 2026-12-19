@@ -19,6 +19,7 @@ import { useChatTitle } from "./chat-title";
 import { FollowUpSessions } from "./follow-up-sessions";
 import { PullRequestLine, useWorkspacePullRequests } from "./pull-request";
 import { ProjectIcon } from "./project-icon";
+import { scaled } from "./text-scale";
 import { useQuickWorkspace } from "./quick-workspace";
 import { StatusIndicator } from "./status-indicator";
 import { RemoveProjectDialog } from "./remove-project";
@@ -56,6 +57,8 @@ interface PrefsApi {
   workspaceNameLines: 1 | undefined;
   branchLines: 1 | undefined;
   pullRequestTitleLines: 1 | undefined;
+  /** Multiplier for every text size in the view; wrap sizes with `scaled(textScale, n)`. */
+  textScale: number;
   toggleCollapsed(key: string): void;
   saveProjectOrder(keys: string[]): void;
   saveWorkspaceOrder(group: string, keys: string[]): void;
@@ -144,7 +147,7 @@ function WorkspaceRow({
       where: (agent) =>
         agent.workspace.key === reference.key && !agent.background && agent.backgroundWork.count > 0,
     }).length > 0;
-  const { openMenu, workspaceNameLines, branchLines, pullRequestTitleLines, showPullRequests } = usePrefs();
+  const { openMenu, workspaceNameLines, branchLines, pullRequestTitleLines, showPullRequests, textScale } = usePrefs();
   const pullRequests = useWorkspacePullRequests(workspace, showPullRequests);
   const [hovered, setHovered] = useState(false);
   const onMenu = useCallback(() => openMenu(reference), [openMenu, reference]);
@@ -178,10 +181,10 @@ function WorkspaceRow({
         backgroundColor: active || handle.dragging ? view.theme.colors.surface2 : undefined,
       },
       body: { flex: 1, minWidth: 0 },
-      title: { color: view.theme.colors.foreground, fontSize: 12, lineHeight: 16 },
-      detail: { color: view.theme.colors.foregroundMuted, fontSize: 11, lineHeight: 14 },
+      title: { color: view.theme.colors.foreground, fontSize: scaled(textScale, 12), lineHeight: scaled(textScale, 16) },
+      detail: { color: view.theme.colors.foregroundMuted, fontSize: scaled(textScale, 11), lineHeight: scaled(textScale, 14) },
     }),
-    [view.theme, indent, active, handle.dragging],
+    [view.theme, indent, active, handle.dragging, textScale],
   );
   if (!workspace) return null;
   const title = workspace.title ?? chatTitle ?? workspace.name;
@@ -218,6 +221,7 @@ function WorkspaceRow({
               pullRequest={pullRequest}
               theme={view.theme}
               numberOfLines={pullRequestTitleLines}
+              textScale={textScale}
             />
           ))}
         </View>
@@ -300,7 +304,7 @@ function ProjectSection({
   first: boolean;
   handle: DragHandle;
 }) {
-  const { prefs, showHideButton, projectNameLines, toggleCollapsed, setHidden, openRemove } = usePrefs();
+  const { prefs, showHideButton, projectNameLines, toggleCollapsed, setHidden, openRemove, textScale } = usePrefs();
   const collapsed = prefs.collapsed.includes(reference.key);
   const [hovered, setHovered] = useState(false);
   const project = useProject(reference);
@@ -346,15 +350,15 @@ function ProjectSection({
       name: {
         flex: 1,
         color: view.theme.colors.foreground,
-        fontSize: 12,
+        fontSize: scaled(textScale, 12),
         fontWeight: "600" as const,
       },
-      count: { color: view.theme.colors.foregroundMuted, fontSize: 11 },
+      count: { color: view.theme.colors.foregroundMuted, fontSize: scaled(textScale, 11) },
       slot: { width: ACTION_SLOT_WIDTH, alignItems: "center" as const, justifyContent: "center" as const },
-      plus: { color: view.theme.colors.foregroundMuted, fontSize: 16 },
+      plus: { color: view.theme.colors.foregroundMuted, fontSize: scaled(textScale, 16) },
       plusBox: { width: 18, height: 20, alignItems: "center" as const, justifyContent: "center" as const },
     }),
-    [view.theme, handle.dragging],
+    [view.theme, handle.dragging, textScale],
   );
   if (!project) return null;
   return (
@@ -372,7 +376,7 @@ function ProjectSection({
           style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 6, minHeight: 28 }}
         >
           <Icon name={collapsed ? "ChevronRight" : "ChevronDown"} size={CHEVRON_SIZE} color={view.theme.colors.foregroundMuted} />
-          <ProjectIcon project={project} theme={view.theme} />
+          <ProjectIcon project={project} theme={view.theme} textScale={textScale} />
           <Text numberOfLines={projectNameLines} style={styles.name}>
             {project.displayName}
           </Text>
@@ -454,7 +458,7 @@ function ProjectSection({
 }
 
 function HiddenProjectRow({ reference, view }: { reference: ProjectRef; view: ViewProps }) {
-  const { setHidden, openRemove, projectNameLines } = usePrefs();
+  const { setHidden, openRemove, projectNameLines, textScale } = usePrefs();
   const project = useProject(reference);
   const onRemove = useCallback(() => openRemove(reference), [openRemove, reference]);
   const onShow = useCallback(() => setHidden(reference.key, false), [setHidden, reference.key]);
@@ -472,9 +476,9 @@ function HiddenProjectRow({ reference, view }: { reference: ProjectRef; view: Vi
       }}
     >
       <View style={{ opacity: 0.6 }}>
-        <ProjectIcon project={project} theme={view.theme} />
+        <ProjectIcon project={project} theme={view.theme} textScale={textScale} />
       </View>
-      <Text numberOfLines={projectNameLines} style={{ flex: 1, color: view.theme.colors.foregroundMuted, fontSize: 12 }}>
+      <Text numberOfLines={projectNameLines} style={{ flex: 1, color: view.theme.colors.foregroundMuted, fontSize: scaled(textScale, 12) }}>
         {project.displayName}
       </Text>
       <Pressable
@@ -501,6 +505,7 @@ function HiddenProjectRow({ reference, view }: { reference: ProjectRef; view: Vi
 
 /** Collapsed-by-default list of hidden projects, each with a button to show it again. */
 function HiddenProjects({ projects, view }: { projects: readonly ProjectRef[]; view: ViewProps }) {
+  const { textScale } = usePrefs();
   const [open, setOpen] = useState(false);
   return (
     <View>
@@ -519,7 +524,7 @@ function HiddenProjects({ projects, view }: { projects: readonly ProjectRef[]; v
         }}
       >
         <Icon name={open ? "ChevronDown" : "ChevronRight"} size={CHEVRON_SIZE} color={view.theme.colors.foregroundMuted} />
-        <Text style={{ color: view.theme.colors.foregroundMuted, fontSize: 11 }}>
+        <Text style={{ color: view.theme.colors.foregroundMuted, fontSize: scaled(textScale, 11) }}>
           非表示のプロジェクト ({projects.length})
         </Text>
       </Pressable>
@@ -539,6 +544,7 @@ export function DividedWorkspaces(view: ViewProps) {
   const workspaceNameLines = lines(optionValues?.workspaceNameOverflow);
   const branchLines = lines(optionValues?.branchOverflow);
   const pullRequestTitleLines = lines(optionValues?.pullRequestTitleOverflow);
+  const textScale = optionValues ? Number(optionValues.textScale) : 1;
   const [dragging, setDragging] = useState(false);
   const [menuFor, setMenuFor] = useState<WorkspaceRef | null>(null);
   const closeMenu = useCallback(() => setMenuFor(null), []);
@@ -581,6 +587,7 @@ export function DividedWorkspaces(view: ViewProps) {
       workspaceNameLines,
       branchLines,
       pullRequestTitleLines,
+      textScale,
       setDragging,
       openMenu: setMenuFor,
       openRemove: setRemoveFor,
@@ -608,7 +615,7 @@ export function DividedWorkspaces(view: ViewProps) {
           workspaceOrder: { ...c.workspaceOrder, [group]: mergeOrder(keys, c.workspaceOrder[group] ?? []) },
         })),
     }),
-    [prefs, showHideButton, showPullRequests, projectNameLines, workspaceNameLines, branchLines, pullRequestTitleLines, save],
+    [prefs, showHideButton, showPullRequests, projectNameLines, workspaceNameLines, branchLines, pullRequestTitleLines, textScale, save],
   );
 
   const orderedProjects = useMemo(
@@ -623,12 +630,12 @@ export function DividedWorkspaces(view: ViewProps) {
   const heading = useMemo(
     () => ({
       color: view.theme.colors.foregroundMuted,
-      fontSize: 11,
+      fontSize: scaled(textScale, 11),
       paddingHorizontal: ROW_PADDING,
       paddingTop: 8,
       paddingBottom: 4,
     }),
-    [view.theme],
+    [view.theme, textScale],
   );
 
   return (
@@ -637,7 +644,7 @@ export function DividedWorkspaces(view: ViewProps) {
         accessibilityRole="header"
         style={{
           color: view.theme.colors.foregroundMuted,
-          fontSize: 11,
+          fontSize: scaled(textScale, 11),
           fontWeight: "600",
           paddingHorizontal: ROW_PADDING + 4,
           paddingTop: 8,
@@ -648,6 +655,7 @@ export function DividedWorkspaces(view: ViewProps) {
       </Text>
       <FollowUpSessions
         view={view}
+        textScale={textScale}
         collapsed={prefs.collapsed.includes(FOLLOW_UP_GROUP)}
         onToggleCollapsed={() => api.toggleCollapsed(FOLLOW_UP_GROUP)}
       />

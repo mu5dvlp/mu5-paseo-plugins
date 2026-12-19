@@ -5,6 +5,7 @@ import { useQueries, useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { Linking, Platform, Pressable, Text, View } from "react-native";
 import { pullRequestRpc, pullRequestsRpc } from "../shared/pull-requests";
+import { scaled } from "./text-scale";
 
 // Paseo's theme has no purple token; this is GitHub's "merged" color.
 const MERGED_COLOR = "#a371f7";
@@ -131,10 +132,12 @@ export function PullRequestLine({
   pullRequest,
   theme,
   numberOfLines,
+  textScale,
 }: {
   pullRequest: Item;
   theme: PluginSidebarViewProps["theme"];
   numberOfLines: 1 | undefined;
+  textScale: number;
 }) {
   const color =
     pullRequest.state === "open"
@@ -154,7 +157,7 @@ export function PullRequestLine({
     >
       <Icon name={ICONS[pullRequest.state]} size={11} color={color} />
       <View style={{ flex: 1, minWidth: 0 }}>
-        <Text numberOfLines={numberOfLines} style={{ color, fontSize: 11, lineHeight: 14 }}>
+        <Text numberOfLines={numberOfLines} style={{ color, fontSize: scaled(textScale, 11), lineHeight: scaled(textScale, 14) }}>
           #{pullRequest.number} {pullRequest.title}
         </Text>
       </View>
