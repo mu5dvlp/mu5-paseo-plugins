@@ -28,9 +28,3 @@
 - RPC はアプリが選んだホストに届く。
 - 古いブランチの PR は表示されないことがある。
 - 設定 `showPullRequests`（既定はオン）で表示を止められる。
-
-## 追記: 課題番号によるフォールバック
-
-- ローカルのワークスペースはプロジェクトのルートを共有し、detached HEAD で `branch` が null になりうる。実作業は別の git worktree で行われ、ワークスペースは `#2282` のように課題番号で名付けられる。
-- そこで `--json` に `closingIssuesReferences` を加え、各 PR に `closingIssues: number[]` を持たせた。ブランチで見つからないときは、表示タイトルの最初の `#N` について、`number === N`・`closingIssues` に N・`headRefName` が `(^|/)N(-|_|$)` のいずれかに合う PR を候補にし、優先順位は従来どおり。
-- クエリは引き続きプロジェクトごとに 1 つ。`branch` が null でもタイトルに `#N` があれば有効にする。

@@ -134,8 +134,7 @@ function WorkspaceRow({
   const workspace = useWorkspace(reference);
   const chatTitle = useChatTitle(reference);
   const { openMenu, nameLines, showPullRequests } = usePrefs();
-  const title = workspace?.title ?? chatTitle ?? workspace?.name ?? "";
-  const pullRequest = useWorkspacePullRequest(workspace, title, showPullRequests);
+  const pullRequest = useWorkspacePullRequest(workspace, showPullRequests);
   const [hovered, setHovered] = useState(false);
   const onMenu = useCallback(() => openMenu(reference), [openMenu, reference]);
   // Right-click on web/desktop. react-native-web forwards onContextMenu; native types omit it.
@@ -174,6 +173,7 @@ function WorkspaceRow({
     [view.theme, indent, active, handle.dragging],
   );
   if (!workspace) return null;
+  const title = workspace.title ?? chatTitle ?? workspace.name;
   const detail =
     workspace.indicatorLabel && workspace.indicator !== "done"
       ? workspace.indicatorLabel

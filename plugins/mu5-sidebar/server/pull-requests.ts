@@ -9,7 +9,7 @@ import type { pullRequestsRpc } from "../shared/pull-requests";
 const run = promisify(execFile);
 const TIMEOUT_MS = 20_000;
 const MAX_BUFFER = 8 * 1024 * 1024;
-const FIELDS = "number,title,url,state,isDraft,headRefName,isCrossRepository,updatedAt,closingIssuesReferences";
+const FIELDS = "number,title,url,state,isDraft,headRefName,isCrossRepository,updatedAt";
 
 /** Common install locations, tried when the daemon's PATH is minimal. */
 const FALLBACK_PATHS = [
@@ -66,16 +66,6 @@ function toState(state: unknown, isDraft: unknown): PullRequest["state"] | null 
   return null;
 }
 
-function toIssueNumbers(value: unknown): number[] {
-  if (!Array.isArray(value)) return [];
-  const numbers: number[] = [];
-  for (const entry of value) {
-    const n = (entry as { number?: unknown } | null)?.number;
-    if (typeof n === "number" && Number.isInteger(n)) numbers.push(n);
-  }
-  return numbers;
-}
-
 function parse(stdout: string): PullRequest[] {
   const raw: unknown = JSON.parse(stdout);
   if (!Array.isArray(raw)) throw new Error("gh の出力が配列ではありません。");
@@ -99,7 +89,6 @@ function parse(stdout: string): PullRequest[] {
       state,
       headRefName: item.headRefName,
       updatedAt: item.updatedAt,
-      closingIssues: toIssueNumbers(item.closingIssuesReferences),
     });
   }
   return result;

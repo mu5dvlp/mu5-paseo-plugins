@@ -99,13 +99,11 @@ Paseo のサイドバービュー「mu5 Sidebar」を追加するプラグイン
 
 ### ワークスペースの PR 表示
 
-- サーバー（`server/pull-requests.ts`）: `paseo.projects.list()` から `projectId` のルートを引き（クライアントからパスは受け取らない。無い・絶対パスでないときは空）、そのルートを cwd に `gh pr list --state all --limit 100 --json number,title,url,state,isDraft,headRefName,isCrossRepository,updatedAt,closingIssuesReferences` を `execFile`（引数配列、20 秒、シェルなし）で実行する。`gh` は PATH → `FALLBACK_PATHS`（gh-auth-selector と同じ一覧を複製）の順に探す。
-- 各 PR は `closingIssues: number[]`（`closingIssuesReferences` の `number`。無い・不正なら `[]`）も持つ。
+- サーバー（`server/pull-requests.ts`）: `paseo.projects.list()` から `projectId` のルートを引き（クライアントからパスは受け取らない。無い・絶対パスでないときは空）、そのルートを cwd に `gh pr list --state all --limit 100 --json number,title,url,state,isDraft,headRefName,isCrossRepository,updatedAt` を `execFile`（引数配列、20 秒、シェルなし）で実行する。`gh` は PATH → `FALLBACK_PATHS`（gh-auth-selector と同じ一覧を複製）の順に探す。
 - `isCrossRepository: true`（フォークの PR）は捨てる（ヘッド名がローカルのブランチと偶然一致するのを避ける）。状態は `OPEN`+`isDraft` → `draft`、`OPEN` → `open`、`MERGED` → `merged`、`CLOSED` → `closed`。
 - 失敗（gh が無い・GitHub のリポジトリでない・未ログイン・JSON が不正）は投げず `{ pullRequests: [], error }`（短い 1 行、トークンは含めない）で返し、`console.error` を 1 回出す。クライアントはエラーのとき何も出さない。
-- クライアント（`client/pull-request.tsx`）: キー `["pull-requests", hostId, projectId]`、`staleTime` 60 秒、`refetchInterval` 120 秒。1 プロジェクトにつき 1 クエリで、同じプロジェクトの全行が react-query のキャッシュを共有する。`showPullRequests` が off、または `workspace.branch` が null かつ表示タイトルに `#番号` が無いときは無効。`useWorkspacePullRequest(workspace, title, enabled)` の `title` は行に出すものと同じ `workspace.title ?? chatTitle ?? workspace.name`。
+- クライアント（`client/pull-request.tsx`）: キー `["pull-requests", hostId, projectId]`、`staleTime` 60 秒、`refetchInterval` 120 秒。1 プロジェクトにつき 1 クエリで、同じプロジェクトの全行が react-query のキャッシュを共有する。`showPullRequests` が off、または `workspace.branch` が null のときは無効。
 - 対応づけ: `headRefName === workspace.branch` の PR のうち、open / draft を merged / closed より優先し、同じなら `updatedAt` が新しいもの。
-- ブランチで見つからないときのフォールバック: 表示タイトルの最初の `#(\d+)`（`#` の直後の数字で、後ろに数字が続かない）を N とし、`number === N`、`closingIssues` に N を含む、または `headRefName` が `(^|/)N(-|_|$)` に合う（`refactor/2282-foo` は合うが `12282` は合わない）PR を候補にして、同じ優先順位で選ぶ。理由: ローカルのワークスペースはプロジェクトのルートを共有し、detached HEAD で `branch` が null になりうる。実作業は別の git worktree で進み、ワークスペースは課題名（`#2282` など）で付けられるため、ブランチ名では PR に辿れない。
 - 表示: 行のタイトル・詳細の下に Lucide アイコン（draft `GitPullRequestDraft`、open `GitPullRequest`、merged `GitMerge`、closed `GitPullRequestClosed`）と `#番号 タイトル`。色は open `statusSuccess`、draft `foregroundMuted`、merged は固定の `#a371f7`（テーマにトークンが無い）、closed `statusDanger`。押すと `Linking.openURL`。web では `onClick` の `stopPropagation` で行の遷移を止める。
 - 取得は直近 100 件までなので、古いブランチの PR は一致しないことがある（`docs/adr/0012-sidebar-pull-requests-via-gh.md`）。
 

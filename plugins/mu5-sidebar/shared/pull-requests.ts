@@ -16,8 +16,6 @@ export const pullRequestsRpc = defineRpc({
         state: z.enum(PULL_REQUEST_STATES),
         headRefName: z.string(),
         updatedAt: z.string(),
-        /** Issue numbers this pull request closes (`closingIssuesReferences`). */
-        closingIssues: z.array(z.number()),
       }),
     ),
     error: z.string().nullable(),
