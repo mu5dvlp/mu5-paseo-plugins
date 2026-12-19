@@ -18,7 +18,7 @@ Paseo のサイドバービュー「mu5 Sidebar」を追加するプラグイン
 | `client/remove-project.tsx` | プロジェクト削除の確認ダイアログ `RemoveProjectDialog`（`project.remove` RPC を呼ぶ） |
 | `client/project-icon.tsx` | プロジェクトアイコン。RPC で取得し、無ければ頭文字を出す |
 | `client/pull-request.tsx` | フック `useWorkspacePullRequest`（`pull_requests.list` を react-query で取り、ブランチに合う PR を選ぶ）と、PR の行 `PullRequestLine` |
-| `client/status-indicator.tsx` | ワークスペースの状態表示（実行中のスピナー、入力待ち・失敗・完了の色付きの点） |
+| `client/status-indicator.tsx` | ワークスペースの状態表示（実行中のスピナー、入力待ち・失敗・完了の色付きの点、待機中は `foregroundMuted` の中抜きの丸） |
 | `client/quick-workspace.ts` | フック `useQuickWorkspace`。見出しの `+` で、ワークスペースとエージェント・ターミナルを作って開く |
 | `client/chat-title.ts` | フック `useChatTitle`。名前が未設定のワークスペースに出す、最初のチャットのタイトル |
 | `client/errors.ts` | エラー文言の整形 `errorMessage` |

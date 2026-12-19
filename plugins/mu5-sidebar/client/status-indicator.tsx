@@ -62,14 +62,15 @@ export function StatusIndicator({
           : null;
   return (
     <View style={{ width: SIZE, height: SIZE, alignItems: "center", justifyContent: "center" }}>
+      {/* Idle: a hollow ring. `border` is too faint on dark themes, so use the muted text color. */}
       <View
         style={{
-          width: 6,
-          height: 6,
-          borderRadius: 3,
+          width: color ? 6 : 7,
+          height: color ? 6 : 7,
+          borderRadius: color ? 3 : 3.5,
           backgroundColor: color ?? "transparent",
-          borderWidth: color ? 0 : 1,
-          borderColor: c.border,
+          borderWidth: color ? 0 : 1.5,
+          borderColor: c.foregroundMuted,
         }}
       />
     </View>
