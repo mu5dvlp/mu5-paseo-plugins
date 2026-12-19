@@ -11,9 +11,15 @@ import {
 import { copyText, Icon, Modal, TextInput, useToast } from "@getpaseo/plugin/client/ui";
 import { useChatTitle } from "./chat-title";
 import { errorMessage } from "./errors";
+import {
+  MAX_LINKED_PULL_REQUESTS,
+  PULL_REQUESTS_METADATA_KEY,
+  parsePullRequestInput,
+  readLinkedPullRequests,
+} from "./pull-request";
 
 type Theme = PluginSidebarViewProps["theme"];
-type Page = "main" | "rename" | "labels" | "archive";
+type Page = "main" | "rename" | "labels" | "pullRequests" | "archive";
 
 function MenuItem({
   icon,
@@ -130,6 +136,9 @@ function MenuBody({
   const title = workspace ? (workspace.title ?? defaultName) : "";
   const [name, setName] = useState(title);
   const [newLabel, setNewLabel] = useState("");
+  const [prInput, setPrInput] = useState("");
+  const [prError, setPrError] = useState<string | null>(null);
+  const linkedPullRequests = readLinkedPullRequests(workspace?.metadata);
   const labelGroups = useWorkspaces({ hosts: [reference.hostId], groupBy: (item) => item.labels });
   const knownLabels = useMemo(() => {
     const all = new Set(labelGroups.map((group) => group.key));
@@ -185,6 +194,33 @@ function MenuBody({
       setNewLabel("");
     });
   };
+
+  const writePullRequests = (numbers: number[]) =>
+    handle.setMetadata({ [PULL_REQUESTS_METADATA_KEY]: numbers.length > 0 ? numbers : null });
+
+  const linkPullRequest = () => {
+    const number = parsePullRequestInput(prInput);
+    if (number === null) {
+      setPrError("Enter a PR number (123, #123) or a GitHub PR URL.");
+      return;
+    }
+    setPrError(null);
+    if (linkedPullRequests.includes(number)) {
+      setPrInput("");
+      return;
+    }
+    if (linkedPullRequests.length >= MAX_LINKED_PULL_REQUESTS) {
+      setPrError(`You can link up to ${MAX_LINKED_PULL_REQUESTS} pull requests.`);
+      return;
+    }
+    run.mutate(async () => {
+      await writePullRequests([...linkedPullRequests, number]);
+      setPrInput("");
+    });
+  };
+
+  const unlinkPullRequest = (number: number) =>
+    run.mutate(() => writePullRequests(linkedPullRequests.filter((n) => n !== number)));
 
   const archive = () =>
     run.mutate(async () => {
@@ -249,6 +285,40 @@ function MenuBody({
         </View>
       </View>
     );
+  } else if (page === "pullRequests") {
+    body = (
+      <View style={{ gap: 8 }}>
+        <TextInput
+          value={prInput}
+          onChangeText={(text) => {
+            setPrInput(text);
+            setPrError(null);
+          }}
+          onSubmitEditing={linkPullRequest}
+          autoFocus
+          placeholder="123, #123 or https://github.com/owner/repo/pull/123"
+          placeholderTextColor={theme.colors.foregroundMuted}
+          accessibilityLabel="Pull request"
+          style={input}
+        />
+        {prError ? <Text style={{ color: theme.colors.statusDanger, fontSize: 12 }}>{prError}</Text> : null}
+        <Text style={muted}>The number is looked up in this project's GitHub repository.</Text>
+        {linkedPullRequests.map((number) => (
+          <MenuItem
+            key={number}
+            icon="Unlink"
+            title={`#${number} の関連づけを解除`}
+            theme={theme}
+            disabled={run.isPending}
+            onPress={() => unlinkPullRequest(number)}
+          />
+        ))}
+        <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 8 }}>
+          <Button title="Back" theme={theme} onPress={() => setPage("main")} />
+          <Button title="Link" theme={theme} primary disabled={run.isPending || !prInput.trim()} onPress={linkPullRequest} />
+        </View>
+      </View>
+    );
   } else if (page === "archive") {
     body = (
       <View style={{ gap: 12 }}>
@@ -280,6 +350,17 @@ function MenuBody({
           }
         />
         <MenuItem icon="Tag" title="Labels…" theme={theme} onPress={() => setPage("labels")} />
+        <MenuItem icon="GitPullRequest" title="PR を関連づける" theme={theme} onPress={() => setPage("pullRequests")} />
+        {linkedPullRequests.map((number) => (
+          <MenuItem
+            key={number}
+            icon="Unlink"
+            title={`#${number} の関連づけを解除`}
+            theme={theme}
+            disabled={run.isPending}
+            onPress={() => unlinkPullRequest(number)}
+          />
+        ))}
         <MenuItem icon="Copy" title="Copy path" theme={theme} onPress={() => copy(workspace.directory, "Path copied")} />
         {workspace.branch ? (
           <MenuItem
@@ -296,7 +377,7 @@ function MenuBody({
   }
 
   const pageTitle =
-    page === "rename" ? "Rename workspace" : page === "labels" ? "Labels" : page === "archive" ? "Archive workspace" : title;
+    page === "rename" ? "Rename workspace" : page === "labels" ? "Labels" : page === "pullRequests" ? "Link pull request" : page === "archive" ? "Archive workspace" : title;
 
   return (
     <Modal title={pageTitle} open onOpenChange={(open) => (open ? undefined : onClose())}>

@@ -17,7 +17,7 @@ import { sidebarOptions } from "../shared/options";
 import { FOLLOW_UP_GROUP, layoutPreferences, PINNED_GROUP } from "../shared/preferences";
 import { useChatTitle } from "./chat-title";
 import { FollowUpSessions } from "./follow-up-sessions";
-import { PullRequestLine, useWorkspacePullRequest } from "./pull-request";
+import { PullRequestLine, useWorkspacePullRequests } from "./pull-request";
 import { ProjectIcon } from "./project-icon";
 import { useQuickWorkspace } from "./quick-workspace";
 import { StatusIndicator } from "./status-indicator";
@@ -145,7 +145,7 @@ function WorkspaceRow({
         agent.workspace.key === reference.key && !agent.background && agent.backgroundWork.count > 0,
     }).length > 0;
   const { openMenu, workspaceNameLines, branchLines, pullRequestTitleLines, showPullRequests } = usePrefs();
-  const pullRequest = useWorkspacePullRequest(workspace, showPullRequests);
+  const pullRequests = useWorkspacePullRequests(workspace, showPullRequests);
   const [hovered, setHovered] = useState(false);
   const onMenu = useCallback(() => openMenu(reference), [openMenu, reference]);
   // Right-click on web/desktop. react-native-web forwards onContextMenu; native types omit it.
@@ -212,7 +212,14 @@ function WorkspaceRow({
               {detail}
             </Text>
           ) : null}
-          {pullRequest ? <PullRequestLine pullRequest={pullRequest} theme={view.theme} numberOfLines={pullRequestTitleLines} /> : null}
+          {pullRequests.map((pullRequest) => (
+            <PullRequestLine
+              key={pullRequest.number}
+              pullRequest={pullRequest}
+              theme={view.theme}
+              numberOfLines={pullRequestTitleLines}
+            />
+          ))}
         </View>
         {workspace.diffStat && (workspace.diffStat.additions || workspace.diffStat.deletions) ? (
           <Text style={styles.detail}>

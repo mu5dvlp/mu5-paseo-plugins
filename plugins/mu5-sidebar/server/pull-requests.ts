@@ -4,7 +4,7 @@ import { isAbsolute } from "node:path";
 import { promisify } from "node:util";
 import type { RpcInput, RpcOutput } from "@getpaseo/plugin";
 import type { PluginHandlerContext } from "@getpaseo/plugin/server";
-import type { pullRequestsRpc } from "../shared/pull-requests";
+import type { pullRequestRpc, pullRequestsRpc } from "../shared/pull-requests";
 
 const run = promisify(execFile);
 const TIMEOUT_MS = 20_000;
@@ -66,30 +66,37 @@ function toState(state: unknown, isDraft: unknown): PullRequest["state"] | null 
   return null;
 }
 
+/** Maps one `gh` JSON object to an item; null when a field is missing or the state is unknown. */
+function toItem(item: Record<string, unknown> | null | undefined): PullRequest | null {
+  if (!item) return null;
+  const state = toState(item.state, item.isDraft);
+  if (
+    !state ||
+    typeof item.number !== "number" ||
+    typeof item.title !== "string" ||
+    typeof item.url !== "string" ||
+    typeof item.headRefName !== "string" ||
+    typeof item.updatedAt !== "string"
+  )
+    return null;
+  return {
+    number: item.number,
+    title: item.title,
+    url: item.url,
+    state,
+    headRefName: item.headRefName,
+    updatedAt: item.updatedAt,
+  };
+}
+
 function parse(stdout: string): PullRequest[] {
   const raw: unknown = JSON.parse(stdout);
   if (!Array.isArray(raw)) throw new Error("gh の出力が配列ではありません。");
   const result: PullRequest[] = [];
   for (const item of raw as Record<string, unknown>[]) {
     if (!item || item.isCrossRepository === true) continue;
-    const state = toState(item.state, item.isDraft);
-    if (
-      !state ||
-      typeof item.number !== "number" ||
-      typeof item.title !== "string" ||
-      typeof item.url !== "string" ||
-      typeof item.headRefName !== "string" ||
-      typeof item.updatedAt !== "string"
-    )
-      continue;
-    result.push({
-      number: item.number,
-      title: item.title,
-      url: item.url,
-      state,
-      headRefName: item.headRefName,
-      updatedAt: item.updatedAt,
-    });
+    const mapped = toItem(item);
+    if (mapped) result.push(mapped);
   }
   return result;
 }
@@ -112,5 +119,28 @@ export async function listPullRequests(
     const message = shortMessage(error);
     console.error(`pull request list failed: ${message}`);
     return { pullRequests: [], error: message };
+  }
+}
+
+/**
+ * Runs `gh pr view <number>` in the project root, for pull requests the user linked by hand.
+ * Cross-repository PRs are fine here. Failures return `pullRequest: null` with a short message.
+ */
+export async function getPullRequest(
+  { projectId, number }: RpcInput<typeof pullRequestRpc>,
+  { paseo }: PluginHandlerContext,
+): Promise<RpcOutput<typeof pullRequestRpc>> {
+  try {
+    const { projects } = await paseo.projects.list();
+    const project = projects.find((p) => p.projectId === projectId);
+    if (!project || !isAbsolute(project.projectRootPath)) return { pullRequest: null, error: null };
+    const { stdout } = await gh(["pr", "view", String(number), "--json", FIELDS], project.projectRootPath);
+    const raw: unknown = JSON.parse(stdout);
+    const item = toItem(raw && typeof raw === "object" ? (raw as Record<string, unknown>) : null);
+    return item ? { pullRequest: item, error: null } : { pullRequest: null, error: "PR の情報を読み取れませんでした。" };
+  } catch (error) {
+    const message = shortMessage(error);
+    console.error(`pull request view failed: ${message}`);
+    return { pullRequest: null, error: message };
   }
 }
