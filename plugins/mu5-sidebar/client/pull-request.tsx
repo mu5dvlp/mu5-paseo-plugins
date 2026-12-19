@@ -3,7 +3,7 @@ import { Icon } from "@getpaseo/plugin/client/ui";
 import type { PluginWorkspaceSnapshot } from "@getpaseo/plugin";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
-import { Linking, Platform, Pressable, Text, View } from "react-native";
+import { Text, View } from "react-native";
 import { pullRequestRpc, pullRequestsRpc } from "../shared/pull-requests";
 import { scaled } from "./text-scale";
 
@@ -122,12 +122,6 @@ export function useWorkspacePullRequests(
   return result;
 }
 
-const STOP_PROPAGATION_PROPS = (
-  Platform.OS === "web"
-    ? { onClick: (event: { stopPropagation(): void }) => event.stopPropagation() }
-    : {}
-) as object;
-
 export function PullRequestLine({
   pullRequest,
   theme,
@@ -148,19 +142,14 @@ export function PullRequestLine({
           ? MERGED_COLOR
           : theme.colors.statusDanger;
   return (
-    <Pressable
-      accessibilityRole="link"
-      accessibilityLabel={`Open pull request #${pullRequest.number}`}
-      onPress={() => void Linking.openURL(pullRequest.url)}
-      {...STOP_PROPAGATION_PROPS}
-      style={{ flexDirection: "row", alignItems: "center", gap: 4, marginTop: 1 }}
-    >
+    // Not pressable: clicks fall through to the workspace row (opening the PR here was easy to hit by mistake).
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 4, marginTop: 1 }}>
       <Icon name={ICONS[pullRequest.state]} size={11} color={color} />
       <View style={{ flex: 1, minWidth: 0 }}>
         <Text numberOfLines={numberOfLines} style={{ color, fontSize: scaled(textScale, 11), lineHeight: scaled(textScale, 14) }}>
           #{pullRequest.number} {pullRequest.title}
         </Text>
       </View>
-    </Pressable>
+    </View>
   );
 }
