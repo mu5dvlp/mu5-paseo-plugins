@@ -1,25 +1,25 @@
 import type { PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { useSettings } from "@getpaseo/plugin/client";
-import { SettingsCard, SettingsSection, SettingsSelect, SettingsSwitch } from "@getpaseo/plugin/client/ui";
+import { SettingsCard, SettingsInput, SettingsSection, SettingsSelect, SettingsSwitch } from "@getpaseo/plugin/client/ui";
+import { useState } from "react";
 import { Text, View } from "react-native";
-import { sidebarOptions } from "../shared/options";
+import { MAX_FONT_SIZE, MIN_FONT_SIZE, sidebarOptions } from "../shared/options";
 
 const OVERFLOW_OPTIONS: { label: string; value: "truncate" | "wrap" }[] = [
   { label: "1 行で切り詰める", value: "truncate" },
   { label: "折り返す", value: "wrap" },
 ];
 
-const TEXT_SCALE_OPTIONS: { label: string; value: "0.9" | "1" | "1.1" | "1.2" | "1.35" | "1.5" }[] = [
-  { label: "90%", value: "0.9" },
-  { label: "100%（標準）", value: "1" },
-  { label: "110%", value: "1.1" },
-  { label: "120%", value: "1.2" },
-  { label: "135%", value: "1.35" },
-  { label: "150%", value: "1.5" },
-];
+function parseFontSize(text: string): number | null {
+  const trimmed = text.trim();
+  if (!/^\d+$/.test(trimmed)) return null;
+  const n = Number(trimmed);
+  return n >= MIN_FONT_SIZE && n <= MAX_FONT_SIZE ? n : null;
+}
 
 export function SettingsScreen({ theme }: PluginSurfaceProps) {
   const settings = useSettings(sidebarOptions);
+  const [fontSizeInvalid, setFontSizeInvalid] = useState(false);
 
   if (settings.status !== "ready") {
     return <Text style={{ color: theme.colors.foregroundMuted }}>読み込み中...</Text>;
@@ -70,12 +70,17 @@ export function SettingsScreen({ theme }: PluginSurfaceProps) {
             options={OVERFLOW_OPTIONS}
             onValueChange={(pullRequestTitleOverflow) => void settings.save({ ...values, pullRequestTitleOverflow }, revision)}
           />
-          <SettingsSelect
-            label="文字の大きさ"
-            hint="サイドバーの文字の大きさです。"
-            value={values.textScale}
-            options={TEXT_SCALE_OPTIONS}
-            onValueChange={(textScale) => void settings.save({ ...values, textScale }, revision)}
+          <SettingsInput
+            label="文字の大きさ（px）"
+            hint="ワークスペース名の文字の大きさです（9〜24）。ほかの文字は同じ比率で変わります。"
+            initialValue={String(values.fontSize)}
+            placeholder="12"
+            error={fontSizeInvalid ? `${MIN_FONT_SIZE}〜${MAX_FONT_SIZE} の整数を入力してください。` : null}
+            onChangeText={(text) => {
+              const fontSize = parseFontSize(text);
+              setFontSizeInvalid(fontSize === null);
+              if (fontSize !== null && fontSize !== values.fontSize) void settings.save({ ...values, fontSize }, revision);
+            }}
           />
         </SettingsCard>
       </SettingsSection>

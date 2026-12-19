@@ -59,14 +59,15 @@ Paseo のサイドバービュー「mu5 Sidebar」を追加するプラグイン
 
 ### 機能スイッチ（`sidebarOptions`）
 
-- `defineSettings`、`id: "options"`、`scope: "device"`、`version: 2`（サーバー側の登録は不要）。`layoutPreferences` とは別の定義。
+- `defineSettings`、`id: "options"`、`scope: "device"`、`version: 3`（サーバー側の登録は不要）。`layoutPreferences` とは別の定義。
   - `showHideButton`: 見出しの非表示ボタン（目のアイコン）を出すか。既定は `false`
   - `showPullRequests`: ワークスペースの行にブランチの PR を出すか。既定は `true`（バージョンは上げず `.default` で補う）。読み込み前は `false`（クエリを早まって発行しないため）
   - `projectNameOverflow` / `workspaceNameOverflow` / `branchOverflow` / `pullRequestTitleOverflow`: それぞれ長い文字を `"truncate"`（1 行で切り詰め、既定）か `"wrap"`（折り返し）で出すか。対象は順に、プロジェクト名（見出しと非表示一覧）・ワークスペース名・その下の詳細（ブランチ名または状態の表示）・PR タイトル
-  - `textScale`: サイドバーの文字の大きさの倍率。`"0.9" | "1" | "1.1" | "1.2" | "1.35" | "1.5"`（`SettingsSelect` が文字列の値を扱うため文字列で持つ）。既定は `"1"`（100%）。バージョンは上げず `.default` で補うので、v1 から `migrate` した値にも既定が入る
+  - `fontSize`: ワークスペース名の文字の大きさ（px）。`z.number().int().min(9).max(24)`、既定は `12`（`BASE_FONT_SIZE`）。ほかの文字の大きさは同じ比率で変わる（倍率 = `fontSize / BASE_FONT_SIZE`）
   - バージョン 2: v1 の単一の `textOverflow` を廃止。`migrate` が v1 の `textOverflow` の値を 4 つの新フィールドすべてに引き継ぎ、他のフィールドはそのまま残す
-- 編集はプラグイン設定画面（`client/settings-screen.tsx`、`addSettingsScreen`）のスイッチ。保存失敗は画面に出す。
-- `DividedWorkspaces` が `useSettings(sidebarOptions)` で読み、`PrefsContext` の `showHideButton`、`projectNameLines` / `workspaceNameLines` / `branchLines` / `pullRequestTitleLines`（`numberOfLines` に渡す値。切り詰めは `1`、折り返しは `undefined`）として渡す。読み込み前は `false` と、すべて `1`。`textScale` は数値（`Number(values.textScale)`、読み込み前は `1`）を `PrefsContext` に入れる。`client/text-scale.ts` の `scaled(textScale, n)` が `Math.round(n * textScale)` を返し、ビューの `fontSize` / `lineHeight` はすべてこれを通す。`FollowUpSessions` と `PullRequestLine` は `PrefsContext` の外の部品なので `textScale` を props で受け取る。`ProjectIcon` は `textScale` の props で枠を `max(16, scaled(16))` に広げる（頭文字がはみ出さないように。画像のアイコンも同じ大きさ）。ポップオーバーのメニュー・ダイアログと設定画面は拡大しない。
+  - バージョン 3: `textScale`（文字列の倍率）を廃止して `fontSize` に置き換え。`migrate` は v1 を v1→v2 の変換にかけたあと v2→v3 を行う。v2→v3 は `fontSize = clamp(round(12 * Number(textScale)), 9, 24)` を入れて `textScale` を消す（`textScale` が無い・不正なら `fontSize` を入れず既定の 12 になる）
+- 編集はプラグイン設定画面（`client/settings-screen.tsx`、`addSettingsScreen`）のスイッチ・セレクト・文字の大きさの入力欄（`SettingsInput`。入力のたびに 9〜24 の整数か調べ、有効なときだけ保存し、無効ならエラーを出して保存しない）。保存失敗は画面に出す。
+- `DividedWorkspaces` が `useSettings(sidebarOptions)` で読み、`PrefsContext` の `showHideButton`、`projectNameLines` / `workspaceNameLines` / `branchLines` / `pullRequestTitleLines`（`numberOfLines` に渡す値。切り詰めは `1`、折り返しは `undefined`）として渡す。読み込み前は `false` と、すべて `1`。`textScale` は数値の倍率（`values.fontSize / BASE_FONT_SIZE`、読み込み前は `1`）を `PrefsContext` に入れる。`client/text-scale.ts` の `scaled(textScale, n)` が `Math.round(n * textScale)` を返し、ビューの `fontSize` / `lineHeight` はすべてこれを通す。`FollowUpSessions` と `PullRequestLine` は `PrefsContext` の外の部品なので `textScale` を props で受け取る。`ProjectIcon` は `textScale` の props で枠を `max(16, scaled(16))` に広げる（頭文字がはみ出さないように。画像のアイコンも同じ大きさ）。ポップオーバーのメニュー・ダイアログと設定画面は拡大しない。
 
 ### 並べ替え
 

@@ -13,7 +13,7 @@ import {
 } from "@getpaseo/plugin/client";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import type { PluginWorkspaceSnapshot } from "@getpaseo/plugin";
-import { sidebarOptions } from "../shared/options";
+import { BASE_FONT_SIZE, sidebarOptions } from "../shared/options";
 import { FOLLOW_UP_GROUP, layoutPreferences, PINNED_GROUP } from "../shared/preferences";
 import { useChatTitle } from "./chat-title";
 import { FollowUpSessions } from "./follow-up-sessions";
@@ -544,7 +544,7 @@ export function DividedWorkspaces(view: ViewProps) {
   const workspaceNameLines = lines(optionValues?.workspaceNameOverflow);
   const branchLines = lines(optionValues?.branchOverflow);
   const pullRequestTitleLines = lines(optionValues?.pullRequestTitleOverflow);
-  const textScale = optionValues ? Number(optionValues.textScale) : 1;
+  const textScale = optionValues ? optionValues.fontSize / BASE_FONT_SIZE : 1;
   const [dragging, setDragging] = useState(false);
   const [menuFor, setMenuFor] = useState<WorkspaceRef | null>(null);
   const closeMenu = useCallback(() => setMenuFor(null), []);
