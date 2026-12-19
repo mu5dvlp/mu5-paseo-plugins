@@ -50,8 +50,11 @@ interface PrefsApi {
   prefs: Prefs;
   showHideButton: boolean;
   showPullRequests: boolean;
-  /** `numberOfLines` for names: 1 truncates with an ellipsis, undefined wraps. */
-  nameLines: 1 | undefined;
+  /** `numberOfLines` per kind of text: 1 truncates with an ellipsis, undefined wraps. */
+  projectNameLines: 1 | undefined;
+  workspaceNameLines: 1 | undefined;
+  branchLines: 1 | undefined;
+  pullRequestTitleLines: 1 | undefined;
   toggleCollapsed(key: string): void;
   saveProjectOrder(keys: string[]): void;
   saveWorkspaceOrder(group: string, keys: string[]): void;
@@ -133,7 +136,7 @@ function WorkspaceRow({
 }) {
   const workspace = useWorkspace(reference);
   const chatTitle = useChatTitle(reference);
-  const { openMenu, nameLines, showPullRequests } = usePrefs();
+  const { openMenu, workspaceNameLines, branchLines, pullRequestTitleLines, showPullRequests } = usePrefs();
   const pullRequest = useWorkspacePullRequest(workspace, showPullRequests);
   const [hovered, setHovered] = useState(false);
   const onMenu = useCallback(() => openMenu(reference), [openMenu, reference]);
@@ -193,15 +196,15 @@ function WorkspaceRow({
       >
         <StatusIndicator indicator={workspace.indicator} theme={view.theme} />
         <View style={styles.body}>
-          <Text numberOfLines={nameLines} style={styles.title}>
+          <Text numberOfLines={workspaceNameLines} style={styles.title}>
             {title}
           </Text>
           {detail ? (
-            <Text numberOfLines={nameLines} style={styles.detail}>
+            <Text numberOfLines={branchLines} style={styles.detail}>
               {detail}
             </Text>
           ) : null}
-          {pullRequest ? <PullRequestLine pullRequest={pullRequest} theme={view.theme} numberOfLines={nameLines} /> : null}
+          {pullRequest ? <PullRequestLine pullRequest={pullRequest} theme={view.theme} numberOfLines={pullRequestTitleLines} /> : null}
         </View>
         {workspace.diffStat && (workspace.diffStat.additions || workspace.diffStat.deletions) ? (
           <Text style={styles.detail}>
@@ -282,7 +285,7 @@ function ProjectSection({
   first: boolean;
   handle: DragHandle;
 }) {
-  const { prefs, showHideButton, nameLines, toggleCollapsed, setHidden, openRemove } = usePrefs();
+  const { prefs, showHideButton, projectNameLines, toggleCollapsed, setHidden, openRemove } = usePrefs();
   const collapsed = prefs.collapsed.includes(reference.key);
   const [hovered, setHovered] = useState(false);
   const project = useProject(reference);
@@ -355,7 +358,7 @@ function ProjectSection({
         >
           <Icon name={collapsed ? "ChevronRight" : "ChevronDown"} size={CHEVRON_SIZE} color={view.theme.colors.foregroundMuted} />
           <ProjectIcon project={project} theme={view.theme} />
-          <Text numberOfLines={nameLines} style={styles.name}>
+          <Text numberOfLines={projectNameLines} style={styles.name}>
             {project.displayName}
           </Text>
         </Pressable>
@@ -436,7 +439,7 @@ function ProjectSection({
 }
 
 function HiddenProjectRow({ reference, view }: { reference: ProjectRef; view: ViewProps }) {
-  const { setHidden, openRemove, nameLines } = usePrefs();
+  const { setHidden, openRemove, projectNameLines } = usePrefs();
   const project = useProject(reference);
   const onRemove = useCallback(() => openRemove(reference), [openRemove, reference]);
   const onShow = useCallback(() => setHidden(reference.key, false), [setHidden, reference.key]);
@@ -456,7 +459,7 @@ function HiddenProjectRow({ reference, view }: { reference: ProjectRef; view: Vi
       <View style={{ opacity: 0.6 }}>
         <ProjectIcon project={project} theme={view.theme} />
       </View>
-      <Text numberOfLines={nameLines} style={{ flex: 1, color: view.theme.colors.foregroundMuted, fontSize: 12 }}>
+      <Text numberOfLines={projectNameLines} style={{ flex: 1, color: view.theme.colors.foregroundMuted, fontSize: 12 }}>
         {project.displayName}
       </Text>
       <Pressable
@@ -515,7 +518,12 @@ export function DividedWorkspaces(view: ViewProps) {
   const options = useSettings(sidebarOptions);
   const showHideButton = options.status === "ready" && options.values.showHideButton;
   const showPullRequests = options.status === "ready" && options.values.showPullRequests;
-  const nameLines = options.status === "ready" && options.values.textOverflow === "wrap" ? undefined : 1;
+  const lines = (overflow: "truncate" | "wrap" | undefined): 1 | undefined => (overflow === "wrap" ? undefined : 1);
+  const optionValues = options.status === "ready" ? options.values : null;
+  const projectNameLines = lines(optionValues?.projectNameOverflow);
+  const workspaceNameLines = lines(optionValues?.workspaceNameOverflow);
+  const branchLines = lines(optionValues?.branchOverflow);
+  const pullRequestTitleLines = lines(optionValues?.pullRequestTitleOverflow);
   const [dragging, setDragging] = useState(false);
   const [menuFor, setMenuFor] = useState<WorkspaceRef | null>(null);
   const closeMenu = useCallback(() => setMenuFor(null), []);
@@ -554,7 +562,10 @@ export function DividedWorkspaces(view: ViewProps) {
       prefs,
       showHideButton,
       showPullRequests,
-      nameLines,
+      projectNameLines,
+      workspaceNameLines,
+      branchLines,
+      pullRequestTitleLines,
       setDragging,
       openMenu: setMenuFor,
       openRemove: setRemoveFor,
@@ -582,7 +593,7 @@ export function DividedWorkspaces(view: ViewProps) {
           workspaceOrder: { ...c.workspaceOrder, [group]: mergeOrder(keys, c.workspaceOrder[group] ?? []) },
         })),
     }),
-    [prefs, showHideButton, showPullRequests, nameLines, save],
+    [prefs, showHideButton, showPullRequests, projectNameLines, workspaceNameLines, branchLines, pullRequestTitleLines, save],
   );
 
   const orderedProjects = useMemo(

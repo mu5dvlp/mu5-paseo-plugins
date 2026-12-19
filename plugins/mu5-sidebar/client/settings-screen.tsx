@@ -4,6 +4,11 @@ import { SettingsCard, SettingsSection, SettingsSelect, SettingsSwitch } from "@
 import { Text, View } from "react-native";
 import { sidebarOptions } from "../shared/options";
 
+const OVERFLOW_OPTIONS: { label: string; value: "truncate" | "wrap" }[] = [
+  { label: "1 行で切り詰める", value: "truncate" },
+  { label: "折り返す", value: "wrap" },
+];
+
 export function SettingsScreen({ theme }: PluginSurfaceProps) {
   const settings = useSettings(sidebarOptions);
 
@@ -29,14 +34,32 @@ export function SettingsScreen({ theme }: PluginSurfaceProps) {
             onValueChange={(showPullRequests) => void settings.save({ ...values, showPullRequests }, revision)}
           />
           <SettingsSelect
-            label="長い名前"
-            hint="プロジェクト名とワークスペース名が幅に収まらないときの表示です。"
-            value={values.textOverflow}
-            options={[
-              { label: "1 行で切り詰める", value: "truncate" },
-              { label: "折り返す", value: "wrap" },
-            ]}
-            onValueChange={(textOverflow) => void settings.save({ ...values, textOverflow }, revision)}
+            label="プロジェクト名"
+            hint="幅に収まらないときに 1 行で切り詰めるか、折り返すかを選びます。"
+            value={values.projectNameOverflow}
+            options={OVERFLOW_OPTIONS}
+            onValueChange={(projectNameOverflow) => void settings.save({ ...values, projectNameOverflow }, revision)}
+          />
+          <SettingsSelect
+            label="ワークスペース名"
+            hint="幅に収まらないときに 1 行で切り詰めるか、折り返すかを選びます。"
+            value={values.workspaceNameOverflow}
+            options={OVERFLOW_OPTIONS}
+            onValueChange={(workspaceNameOverflow) => void settings.save({ ...values, workspaceNameOverflow }, revision)}
+          />
+          <SettingsSelect
+            label="ブランチ名"
+            hint="幅に収まらないときに 1 行で切り詰めるか、折り返すかを選びます。"
+            value={values.branchOverflow}
+            options={OVERFLOW_OPTIONS}
+            onValueChange={(branchOverflow) => void settings.save({ ...values, branchOverflow }, revision)}
+          />
+          <SettingsSelect
+            label="PR タイトル"
+            hint="幅に収まらないときに 1 行で切り詰めるか、折り返すかを選びます。"
+            value={values.pullRequestTitleOverflow}
+            options={OVERFLOW_OPTIONS}
+            onValueChange={(pullRequestTitleOverflow) => void settings.save({ ...values, pullRequestTitleOverflow }, revision)}
           />
         </SettingsCard>
       </SettingsSection>

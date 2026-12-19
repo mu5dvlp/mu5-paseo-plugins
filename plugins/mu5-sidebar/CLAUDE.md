@@ -12,7 +12,7 @@ Paseo のサイドバービュー「mu5 Sidebar」を追加するプラグイン
 | `index.server.ts` | `project_icon.get`・`project.remove`・`pull_requests.list` の RPC ハンドラを登録し、対応中セッション用のターンのフックを付ける |
 | `client/divided-workspaces.tsx` | ビュー本体。Pinned、プロジェクトの見出しとワークスペース行、非表示のプロジェクト一覧、設定の読み書き |
 | `client/follow-up-sessions.tsx` | ワークスペース一覧の上の「対応中」セクション `FollowUpSessions`（許可待ち・実行中・未確認・下書きありなどのセッションと「完了」ボタン）。見出しで折りたためる |
-| `client/settings-screen.tsx` | プラグイン設定画面 `SettingsScreen`（非表示ボタンのスイッチ、長い名前の表示方法） |
+| `client/settings-screen.tsx` | プラグイン設定画面 `SettingsScreen`（非表示ボタンのスイッチ、名前・ブランチ・PR タイトルの切り詰め／折り返し） |
 | `client/reorderable.tsx` | ドラッグで並べ替える縦リスト `Reorderable`（PanResponder 製）と、並び順の適用・保存用の `applyOrder` / `mergeOrder` |
 | `client/workspace-menu.tsx` | ワークスペースの「…」メニュー（名前変更・ピン留め・ラベル・パス／ブランチ名のコピー・アーカイブ） |
 | `client/remove-project.tsx` | プロジェクト削除の確認ダイアログ `RemoveProjectDialog`（`project.remove` RPC を呼ぶ） |
@@ -57,12 +57,13 @@ Paseo のサイドバービュー「mu5 Sidebar」を追加するプラグイン
 
 ### 機能スイッチ（`sidebarOptions`）
 
-- `defineSettings`、`id: "options"`、`scope: "device"`、`version: 1`（サーバー側の登録は不要）。`layoutPreferences` とは別の定義。
+- `defineSettings`、`id: "options"`、`scope: "device"`、`version: 2`（サーバー側の登録は不要）。`layoutPreferences` とは別の定義。
   - `showHideButton`: 見出しの非表示ボタン（目のアイコン）を出すか。既定は `false`
   - `showPullRequests`: ワークスペースの行にブランチの PR を出すか。既定は `true`（バージョンは上げず `.default` で補う）。読み込み前は `false`（クエリを早まって発行しないため）
-  - `textOverflow`: 長い名前を `"truncate"`（1 行で切り詰め、既定）か `"wrap"`（折り返し）で出すか。プロジェクト名・ワークスペース名とその下の詳細（ブランチ名など）・非表示一覧の名前に効く
+  - `projectNameOverflow` / `workspaceNameOverflow` / `branchOverflow` / `pullRequestTitleOverflow`: それぞれ長い文字を `"truncate"`（1 行で切り詰め、既定）か `"wrap"`（折り返し）で出すか。対象は順に、プロジェクト名（見出しと非表示一覧）・ワークスペース名・その下の詳細（ブランチ名または状態の表示）・PR タイトル
+  - バージョン 2: v1 の単一の `textOverflow` を廃止。`migrate` が v1 の `textOverflow` の値を 4 つの新フィールドすべてに引き継ぎ、他のフィールドはそのまま残す
 - 編集はプラグイン設定画面（`client/settings-screen.tsx`、`addSettingsScreen`）のスイッチ。保存失敗は画面に出す。
-- `DividedWorkspaces` が `useSettings(sidebarOptions)` で読み、`PrefsContext` の `showHideButton` と `nameLines`（`numberOfLines` に渡す値。切り詰めは `1`、折り返しは `undefined`）として渡す。読み込み前は `false` と `1`。
+- `DividedWorkspaces` が `useSettings(sidebarOptions)` で読み、`PrefsContext` の `showHideButton`、`projectNameLines` / `workspaceNameLines` / `branchLines` / `pullRequestTitleLines`（`numberOfLines` に渡す値。切り詰めは `1`、折り返しは `undefined`）として渡す。読み込み前は `false` と、すべて `1`。
 
 ### 並べ替え
 

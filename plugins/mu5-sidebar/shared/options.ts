@@ -5,13 +5,29 @@ import { z } from "zod";
 export const sidebarOptions = defineSettings({
   id: "options",
   scope: "device",
-  version: 1,
+  version: 2,
+  // v1 had a single `textOverflow` for every name; seed the four per-text fields from it.
+  migrate: (values, fromVersion) => {
+    if (fromVersion >= 2 || typeof values !== "object" || values === null) return values;
+    const { textOverflow, ...rest } = values as Record<string, unknown>;
+    const overflow = textOverflow === "wrap" ? "wrap" : "truncate";
+    return {
+      ...rest,
+      projectNameOverflow: overflow,
+      workspaceNameOverflow: overflow,
+      branchOverflow: overflow,
+      pullRequestTitleOverflow: overflow,
+    };
+  },
   schema: z.object({
     /** Show the eye button on project headings that hides the project. Off by default. */
     showHideButton: z.boolean().default(false),
     /** Show the GitHub pull request of each workspace's branch (needs `gh` on the daemon machine). */
     showPullRequests: z.boolean().default(true),
-    /** Long names: cut to one line with an ellipsis ("truncate", the default) or wrap onto more lines ("wrap"). */
-    textOverflow: z.enum(["truncate", "wrap"]).default("truncate"),
+    /** Long text: cut to one line with an ellipsis ("truncate", the default) or wrap onto more lines ("wrap"). */
+    projectNameOverflow: z.enum(["truncate", "wrap"]).default("truncate"),
+    workspaceNameOverflow: z.enum(["truncate", "wrap"]).default("truncate"),
+    branchOverflow: z.enum(["truncate", "wrap"]).default("truncate"),
+    pullRequestTitleOverflow: z.enum(["truncate", "wrap"]).default("truncate"),
   }),
 });
