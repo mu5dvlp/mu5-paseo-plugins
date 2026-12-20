@@ -18,7 +18,7 @@ Paseo のサイドバービュー「mu5 Sidebar」を追加するプラグイン
 | `client/workspace-menu.tsx` | ワークスペースの「…」メニュー（名前変更・ピン留め・ラベル・パス／ブランチ名のコピー・アーカイブ） |
 | `client/remove-project.tsx` | プロジェクト削除の確認ダイアログ `RemoveProjectDialog`（`project.remove` RPC を呼ぶ） |
 | `client/project-icon.tsx` | プロジェクトアイコン。RPC で取得し、無ければ頭文字を出す |
-| `client/pull-request.tsx` | フック `useWorkspacePullRequests`（`pull_requests.list` を react-query で取り、ブランチに合う PR と手動で関連づけた PR を返す）、メタデータの読み書きヘルパー（`readLinkedPullRequests` / `parsePullRequestInput`）、PR の行 `PullRequestLine` |
+| `client/pull-request.tsx` | フック `useWorkspacePullRequests`（`pull_requests.list` を react-query で取り、ブランチに合う PR と手動で関連づけた PR を返す）と `usePullRequestSuggestions`（関連づけの候補）、メタデータの読み書きヘルパー（`readLinkedPullRequests` / `parsePullRequestInput`）、PR の行 `PullRequestLine` |
 | `client/status-indicator.tsx` | ワークスペースの状態表示（実行中のスピナー、入力待ち・失敗・完了の色付きの点、待機中は `foregroundMuted` の中抜きの丸。待機中でもバックグラウンド作業があれば青いスピナー） |
 | `client/quick-workspace.ts` | フック `useQuickWorkspace`。見出しの `+` で、ワークスペースとエージェント・ターミナルを作って開く |
 | `client/chat-title.ts` | フック `useChatTitle`。名前が未設定のワークスペースに出す、最初のチャットのタイトル |
@@ -117,7 +117,7 @@ Paseo のサイドバービュー「mu5 Sidebar」を追加するプラグイン
 ### ワークスペースのメニュー
 
 - `paseo.workspaces.ref(reference)` の操作（`rename` / `setPinned` / `setLabel` / `archive` など）を `useMutation` で実行する。
-- 「PR を関連づける」: テキスト入力で `123` / `#123` / `https://github.com/<owner>/<repo>/pull/<n>` を受け付け、番号を取り出して `mu5-sidebar.pullRequests` に足す。不正な入力はインラインでエラーを出して保存しない。重複は何もしない。関連づけ済みの PR は「#N の関連づけを解除」の行として並び、押すとその番号を除いて保存する。ワークスペースのメタデータは `useWorkspace` のスナップショットから読む。
+- 「PR を関連づける」: テキスト入力で `123` / `#123` / `https://github.com/<owner>/<repo>/pull/<n>` を受け付け、番号を取り出して `mu5-sidebar.pullRequests` に足す。不正な入力はインラインでエラーを出して保存しない。重複は何もしない。入力欄の下に候補（`usePullRequestSuggestions`）を最大 3 件出す。`pull_requests.list` の一覧（キー `["pull-requests", hostId, projectId]` を行の表示と共有。このページを開いている間だけ有効）から、関連づけ済みを除き、入力が URL でなければ番号の前方一致かタイトルの部分一致（大文字小文字無視、先頭の `#` は無視）で絞り、`updatedAt` の新しい順に並べる。押すと入力と同じ経路（`linkPullRequestNumber`）で足す。関連づけ済みの PR は「#N の関連づけを解除」の行として並び、押すとその番号を除いて保存する。ワークスペースのメタデータは `useWorkspace` のスナップショットから読む。
 - 既読・未読の切り替え、フォルダを開く、複数選択は SDK に API が無いので出していない。
 
 ### ワークスペースの即時作成

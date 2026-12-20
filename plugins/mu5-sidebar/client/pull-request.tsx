@@ -10,7 +10,7 @@ import { scaled } from "./text-scale";
 // Paseo's theme has no purple token; this is GitHub's "merged" color.
 const MERGED_COLOR = "#a371f7";
 
-const ICONS = {
+export const PULL_REQUEST_ICONS = {
   open: "GitPullRequest",
   draft: "GitPullRequestDraft",
   merged: "GitMerge",
@@ -21,7 +21,7 @@ type Item = {
   number: number;
   title: string;
   url: string;
-  state: keyof typeof ICONS;
+  state: keyof typeof PULL_REQUEST_ICONS;
   headRefName: string;
   updatedAt: string;
 };
@@ -68,6 +68,39 @@ export function parsePullRequestInput(input: string): number | null {
   if (!match) return null;
   const value = Number(match[1]);
   return Number.isSafeInteger(value) && value > 0 ? value : null;
+}
+
+export const SUGGESTED_PULL_REQUESTS = 3;
+
+/**
+ * Suggestions for the "link pull request" page: the project's most recently updated PRs that are
+ * not linked yet, narrowed by the typed text (number prefix or title). Shares the list query's cache.
+ */
+export function usePullRequestSuggestions(
+  workspace: PluginWorkspaceSnapshot | null,
+  linked: readonly number[],
+  filter: string,
+  enabled: boolean,
+): { suggestions: Item[]; loading: boolean } {
+  const list = useRpc(pullRequestsRpc);
+  const hostId = workspace?.hostId ?? "";
+  const projectId = workspace?.projectId ?? "";
+  const query = useQuery({
+    queryKey: ["pull-requests", hostId, projectId],
+    queryFn: () => list({ projectId }),
+    enabled: enabled && !!workspace,
+    staleTime: 60_000,
+  });
+  const pullRequests = query.data?.pullRequests;
+  const suggestions = useMemo(() => {
+    const text = filter.trim().replace(/^#/, "").toLowerCase();
+    return (pullRequests ?? [])
+      .filter((pr) => !linked.includes(pr.number))
+      .filter((pr) => !text || String(pr.number).startsWith(text) || pr.title.toLowerCase().includes(text))
+      .sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0))
+      .slice(0, SUGGESTED_PULL_REQUESTS);
+  }, [pullRequests, linked, filter]);
+  return { suggestions, loading: query.isLoading };
 }
 
 /**
@@ -144,7 +177,7 @@ export function PullRequestLine({
   return (
     // Not pressable: clicks fall through to the workspace row (opening the PR here was easy to hit by mistake).
     <View style={{ flexDirection: "row", alignItems: "center", gap: 4, marginTop: 1 }}>
-      <Icon name={ICONS[pullRequest.state]} size={11} color={color} />
+      <Icon name={PULL_REQUEST_ICONS[pullRequest.state]} size={11} color={color} />
       <View style={{ flex: 1, minWidth: 0 }}>
         <Text numberOfLines={numberOfLines} style={{ color, fontSize: scaled(textScale, 11), lineHeight: scaled(textScale, 14) }}>
           #{pullRequest.number} {pullRequest.title}

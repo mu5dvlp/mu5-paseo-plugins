@@ -14,8 +14,10 @@ import { errorMessage } from "./errors";
 import {
   MAX_LINKED_PULL_REQUESTS,
   PULL_REQUESTS_METADATA_KEY,
+  PULL_REQUEST_ICONS,
   parsePullRequestInput,
   readLinkedPullRequests,
+  usePullRequestSuggestions,
 } from "./pull-request";
 
 type Theme = PluginSidebarViewProps["theme"];
@@ -138,7 +140,15 @@ function MenuBody({
   const [newLabel, setNewLabel] = useState("");
   const [prInput, setPrInput] = useState("");
   const [prError, setPrError] = useState<string | null>(null);
-  const linkedPullRequests = readLinkedPullRequests(workspace?.metadata);
+  const linkedPullRequests = useMemo(() => readLinkedPullRequests(workspace?.metadata), [workspace?.metadata]);
+  // URLs are not filtered on: they name one PR already.
+  const prFilter = /^https?:/.test(prInput.trim()) ? "" : prInput;
+  const { suggestions: prSuggestions, loading: prSuggestionsLoading } = usePullRequestSuggestions(
+    workspace ?? null,
+    linkedPullRequests,
+    prFilter,
+    page === "pullRequests",
+  );
   const labelGroups = useWorkspaces({ hosts: [reference.hostId], groupBy: (item) => item.labels });
   const knownLabels = useMemo(() => {
     const all = new Set(labelGroups.map((group) => group.key));
@@ -204,6 +214,10 @@ function MenuBody({
       setPrError("Enter a PR number (123, #123) or a GitHub PR URL.");
       return;
     }
+    linkPullRequestNumber(number);
+  };
+
+  const linkPullRequestNumber = (number: number) => {
     setPrError(null);
     if (linkedPullRequests.includes(number)) {
       setPrInput("");
@@ -303,6 +317,17 @@ function MenuBody({
         />
         {prError ? <Text style={{ color: theme.colors.statusDanger, fontSize: 12 }}>{prError}</Text> : null}
         <Text style={muted}>The number is looked up in this project's GitHub repository.</Text>
+        {prSuggestionsLoading ? <Text style={muted}>Loading recent pull requests…</Text> : null}
+        {prSuggestions.map((pr) => (
+          <MenuItem
+            key={`suggest-${pr.number}`}
+            icon={PULL_REQUEST_ICONS[pr.state]}
+            title={`#${pr.number} ${pr.title}`}
+            theme={theme}
+            disabled={run.isPending}
+            onPress={() => linkPullRequestNumber(pr.number)}
+          />
+        ))}
         {linkedPullRequests.map((number) => (
           <MenuItem
             key={number}
