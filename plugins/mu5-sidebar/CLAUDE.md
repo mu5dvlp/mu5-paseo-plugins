@@ -15,10 +15,10 @@ Paseo のサイドバービュー「mu5 Sidebar」を追加するプラグイン
 | `client/settings-screen.tsx` | プラグイン設定画面 `SettingsScreen`（非表示ボタンのスイッチ、名前・ブランチ・PR タイトルの切り詰め/折り返し、文字の大きさ） |
 | `client/text-scale.ts` | 文字の大きさの倍率をかける `scaled(textScale, n)` |
 | `client/reorderable.tsx` | ドラッグで並べ替える縦リスト `Reorderable`（PanResponder 製）と、並び順の適用・保存用の `applyOrder` / `mergeOrder` |
-| `client/workspace-menu.tsx` | ワークスペースの「…」メニュー（名前変更・ピン留め・ラベル・パス／ブランチ名のコピー・アーカイブ） |
+| `client/workspace-menu.tsx` | ワークスペースの「…」メニュー（名前変更・ピン留め・ラベル・Git サブページ（ブランチ名のコピー・PR の関連づけ）・パスのコピー・アーカイブ） |
 | `client/remove-project.tsx` | プロジェクト削除の確認ダイアログ `RemoveProjectDialog`（`project.remove` RPC を呼ぶ） |
 | `client/project-icon.tsx` | プロジェクトアイコン。RPC で取得し、無ければ頭文字を出す |
-| `client/pull-request.tsx` | フック `useWorkspacePullRequests`（`pull_requests.list` を react-query で取り、ブランチに合う PR と手動で関連づけた PR を返す）と `usePullRequestSuggestions`（関連づけの候補）、メタデータの読み書きヘルパー（`readLinkedPullRequests` / `parsePullRequestInput`）、PR の行 `PullRequestLine` |
+| `client/pull-request.tsx` | フック `useWorkspacePullRequests`（`pull_requests.list` を react-query で取り、ブランチに合う PR と手動で関連づけた PR を返す）と `usePullRequestSuggestions`（関連づけの候補）、`useBranchPullRequest`（メニュー用にブランチに合う PR を返す。スイッチは無視）、メタデータの読み書きヘルパー（`readLinkedPullRequests` / `readBranchPullRequestEnabled` / `parsePullRequestInput`）、PR の行 `PullRequestLine` |
 | `client/status-indicator.tsx` | ワークスペースの状態表示（実行中のスピナー、入力待ち・失敗・完了の色付きの点、待機中は `foregroundMuted` の中抜きの丸。待機中でもバックグラウンド作業があれば青いスピナー） |
 | `client/quick-workspace.ts` | フック `useQuickWorkspace`。見出しの `+` で、ワークスペースとエージェント・ターミナルを作って開く |
 | `client/chat-title.ts` | フック `useChatTitle`。名前が未設定のワークスペースに出す、最初のチャットのタイトル |
@@ -112,12 +112,15 @@ Paseo のサイドバービュー「mu5 Sidebar」を追加するプラグイン
 - 表示: 行のタイトル・詳細の下に Lucide アイコン（draft `GitPullRequestDraft`、open `GitPullRequest`、merged `GitMerge`、closed `GitPullRequestClosed`）と `#番号 タイトル`。色は open `statusSuccess`、draft `foregroundMuted`、merged は固定の `#a371f7`（テーマにトークンが無い）、closed `statusDanger`。PR の行は押せる要素にしていない（`View`）。押すと行と同じくワークスペースが開く。以前はブラウザで PR を開いていたが、誤クリックが多かったのでやめた。
 - 手動の関連づけ（ハイブリッド）: 行には「ブランチに合う PR」に続けて「ユーザーが関連づけた PR」を、番号で重複を除いて出す。ワークスペース名からの推測はしない（採用して取り消した）。関連づけはワークスペースのメタデータ `mu5-sidebar.pullRequests`（`number[]`。正の整数・重複なし・最大 10 件）に `handle.setMetadata` で保存し、空になったら `null` を書く。読むときは整数以外を無視する。番号はそのプロジェクトのリポジトリの PR として解釈する。
 - 関連づけた番号は、一覧クエリに載っていればその項目を使い、無ければ `["pull-request", hostId, projectId, number]`（`useQueries`、`staleTime` 60 秒、`refetchInterval` 120 秒）で `pull_request.get` を呼ぶ。一覧クエリは `branch` があるか関連づけがあるとき有効。`pull_request.get` は `gh pr view <番号> --json` を実行し（番号は `String(number)` で渡す）、明示的に関連づけたものなのでフォークの PR も許す。失敗は `{ pullRequest: null, error }` で返す。
+- ブランチの自動対応のワークスペースごとのスイッチ: メタデータ `mu5-sidebar.branchPullRequest` が厳密に `false` のときだけ自動対応をやめる（それ以外は既定どおりオン。`readBranchPullRequestEnabled`）。オフのとき `useWorkspacePullRequests` は `pickPullRequest` の結果を足さず、一覧クエリの `enabled` でもブランチを無いものとして扱う（関連づけがあるときだけ一覧を取る）。`local` のワークスペースはプロジェクトのチェックアウトを共有するため、そこが古いブランチにいると新しいワークスペースがみなその（マージ済みの）PR を出してしまうのを避けるためのもの。
 - 取得は直近 100 件までなので、古いブランチの PR は一致しないことがある（`docs/adr/0012-sidebar-pull-requests-via-gh.md`）。
 
 ### ワークスペースのメニュー
 
 - `paseo.workspaces.ref(reference)` の操作（`rename` / `setPinned` / `setLabel` / `archive` など）を `useMutation` で実行する。
+- メインページは Rename / Pin・Unpin / Labels… / Git… / Copy path / 区切り / Archive…。ブランチ関連は「Git…」ページ（`page === "git"`。ブランチ名の薄い表示、Copy branch name、「PR を関連づける…」、Back）にまとめ、「PR を関連づける」ページの Back は Git ページに戻る。`#N の関連づけを解除` の行は PR ページにだけある。
 - 「PR を関連づける」: テキスト入力で `123` / `#123` / `https://github.com/<owner>/<repo>/pull/<n>` を受け付け、番号を取り出して `mu5-sidebar.pullRequests` に足す。不正な入力はインラインでエラーを出して保存しない。重複は何もしない。入力欄の下に候補（`usePullRequestSuggestions`）を最大 3 件出す。`pull_requests.list` の一覧（キー `["pull-requests", hostId, projectId]` を行の表示と共有。このページを開いている間だけ有効）から、関連づけ済みを除き、入力が URL でなければ番号の前方一致かタイトルの部分一致（大文字小文字無視、先頭の `#` は無視）で絞り、`updatedAt` の新しい順に並べる。押すと入力と同じ経路（`linkPullRequestNumber`）で足す。関連づけ済みの PR は「#N の関連づけを解除」の行として並び、押すとその番号を除いて保存する。ワークスペースのメタデータは `useWorkspace` のスナップショットから読む。
+- 「PR を関連づける」ページの入力欄の上（`workspace.branch` があるときだけ）に、ブランチの PR の自動表示のスイッチ（`SquareCheck` / `Square`、「ブランチ（<branch>）の PR を自動で表示」）と、いまブランチに合う PR（`#N タイトル`、無ければ「一致する PR はありません」。読み込み中は何も出さない）を出す。`useBranchPullRequest` が同じ一覧クエリ（`["pull-requests", hostId, projectId]`）を共有する。押すと `handle.setMetadata({ "mu5-sidebar.branchPullRequest": 現在オンなら `false`、オフなら `null` })`（`null` = 既定のオン）を `run.mutate` で書く。
 - 既読・未読の切り替え、フォルダを開く、複数選択は SDK に API が無いので出していない。
 
 ### ワークスペースの即時作成

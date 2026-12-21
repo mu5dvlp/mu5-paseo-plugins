@@ -48,6 +48,14 @@ function pickPullRequest(list: readonly Item[], branch: string): Item | null {
 export const PULL_REQUESTS_METADATA_KEY = "mu5-sidebar.pullRequests";
 export const MAX_LINKED_PULL_REQUESTS = 10;
 
+/** Workspace metadata key for the per-workspace switch of the automatic branch match. Only `false` turns it off. */
+export const BRANCH_PULL_REQUEST_METADATA_KEY = "mu5-sidebar.branchPullRequest";
+
+/** The branch's PR is shown unless the metadata value is exactly `false`. */
+export function readBranchPullRequestEnabled(metadata: Readonly<Record<string, unknown>> | null | undefined): boolean {
+  return metadata?.[BRANCH_PULL_REQUEST_METADATA_KEY] !== false;
+}
+
 /** Reads the linked numbers defensively: non-integers, non-positive and duplicates are dropped. */
 export function readLinkedPullRequests(metadata: Readonly<Record<string, unknown>> | null | undefined): number[] {
   const raw = metadata?.[PULL_REQUESTS_METADATA_KEY];
@@ -104,6 +112,29 @@ export function usePullRequestSuggestions(
 }
 
 /**
+ * The PR matching the workspace's branch, ignoring the per-workspace switch (the menu shows it so
+ * the user can decide). Shares the list query's cache.
+ */
+export function useBranchPullRequest(workspace: PluginWorkspaceSnapshot | null, enabled: boolean): { pullRequest: Item | null; loading: boolean } {
+  const list = useRpc(pullRequestsRpc);
+  const branch = workspace?.branch ?? null;
+  const hostId = workspace?.hostId ?? "";
+  const projectId = workspace?.projectId ?? "";
+  const query = useQuery({
+    queryKey: ["pull-requests", hostId, projectId],
+    queryFn: () => list({ projectId }),
+    enabled: enabled && !!workspace && !!branch,
+    staleTime: 60_000,
+  });
+  const pullRequests = query.data?.pullRequests;
+  const pullRequest = useMemo(
+    () => (pullRequests && branch ? pickPullRequest(pullRequests, branch) : null),
+    [pullRequests, branch],
+  );
+  return { pullRequest, loading: query.isLoading };
+}
+
+/**
  * The workspace's pull requests: the one matching its branch (if any) first, then the manually
  * linked ones, deduped by number. The list query is shared per host + project through the
  * react-query cache; linked numbers missing from it are fetched one by one with `pull_request.get`.
@@ -119,10 +150,11 @@ export function useWorkspacePullRequests(
   const projectId = workspace?.projectId ?? "";
   const metadata = workspace?.metadata;
   const linked = useMemo(() => readLinkedPullRequests(metadata), [metadata]);
+  const branchEnabled = readBranchPullRequestEnabled(metadata);
   const query = useQuery({
     queryKey: ["pull-requests", hostId, projectId],
     queryFn: () => list({ projectId }),
-    enabled: enabled && !!workspace && (!!branch || linked.length > 0),
+    enabled: enabled && !!workspace && ((branchEnabled && !!branch) || linked.length > 0),
     staleTime: 60_000,
     refetchInterval: 120_000,
   });
@@ -150,7 +182,7 @@ export function useWorkspacePullRequests(
     seen.add(pr.number);
     result.push(pr);
   };
-  if (pullRequests && branch) add(pickPullRequest(pullRequests, branch));
+  if (pullRequests && branch && branchEnabled) add(pickPullRequest(pullRequests, branch));
   linked.forEach((number, index) => add(fromList.get(number) ?? singleItems[index] ?? null));
   return result;
 }

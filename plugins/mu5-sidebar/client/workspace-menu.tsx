@@ -12,16 +12,19 @@ import { copyText, Icon, Modal, TextInput, useToast } from "@getpaseo/plugin/cli
 import { useChatTitle } from "./chat-title";
 import { errorMessage } from "./errors";
 import {
+  BRANCH_PULL_REQUEST_METADATA_KEY,
   MAX_LINKED_PULL_REQUESTS,
   PULL_REQUESTS_METADATA_KEY,
   PULL_REQUEST_ICONS,
   parsePullRequestInput,
+  readBranchPullRequestEnabled,
   readLinkedPullRequests,
+  useBranchPullRequest,
   usePullRequestSuggestions,
 } from "./pull-request";
 
 type Theme = PluginSidebarViewProps["theme"];
-type Page = "main" | "rename" | "labels" | "pullRequests" | "archive";
+type Page = "main" | "rename" | "labels" | "pullRequests" | "git" | "archive";
 
 function MenuItem({
   icon,
@@ -141,6 +144,11 @@ function MenuBody({
   const [prInput, setPrInput] = useState("");
   const [prError, setPrError] = useState<string | null>(null);
   const linkedPullRequests = useMemo(() => readLinkedPullRequests(workspace?.metadata), [workspace?.metadata]);
+  const branchPullRequestEnabled = readBranchPullRequestEnabled(workspace?.metadata);
+  const { pullRequest: branchPullRequest, loading: branchPullRequestLoading } = useBranchPullRequest(
+    workspace ?? null,
+    page === "pullRequests",
+  );
   // URLs are not filtered on: they name one PR already.
   const prFilter = /^https?:/.test(prInput.trim()) ? "" : prInput;
   const { suggestions: prSuggestions, loading: prSuggestionsLoading } = usePullRequestSuggestions(
@@ -233,6 +241,9 @@ function MenuBody({
     });
   };
 
+  const toggleBranchPullRequest = () =>
+    run.mutate(() => handle.setMetadata({ [BRANCH_PULL_REQUEST_METADATA_KEY]: branchPullRequestEnabled ? false : null }));
+
   const unlinkPullRequest = (number: number) =>
     run.mutate(() => writePullRequests(linkedPullRequests.filter((n) => n !== number)));
 
@@ -302,6 +313,22 @@ function MenuBody({
   } else if (page === "pullRequests") {
     body = (
       <View style={{ gap: 8 }}>
+        {workspace?.branch ? (
+          <>
+            <MenuItem
+              icon={branchPullRequestEnabled ? "SquareCheck" : "Square"}
+              title={`ブランチ（${workspace.branch}）の PR を自動で表示`}
+              theme={theme}
+              disabled={run.isPending}
+              onPress={toggleBranchPullRequest}
+            />
+            {branchPullRequestLoading ? null : (
+              <Text style={muted}>
+                {branchPullRequest ? `#${branchPullRequest.number} ${branchPullRequest.title}` : "一致する PR はありません"}
+              </Text>
+            )}
+          </>
+        ) : null}
         <TextInput
           value={prInput}
           onChangeText={(text) => {
@@ -339,8 +366,26 @@ function MenuBody({
           />
         ))}
         <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 8 }}>
-          <Button title="Back" theme={theme} onPress={() => setPage("main")} />
+          <Button title="Back" theme={theme} onPress={() => setPage("git")} />
           <Button title="Link" theme={theme} primary disabled={run.isPending || !prInput.trim()} onPress={linkPullRequest} />
+        </View>
+      </View>
+    );
+  } else if (page === "git") {
+    body = (
+      <View style={{ gap: 2 }}>
+        {workspace.branch ? <Text style={{ ...muted, marginBottom: 4 }}>{workspace.branch}</Text> : null}
+        {workspace.branch ? (
+          <MenuItem
+            icon="Copy"
+            title="Copy branch name"
+            theme={theme}
+            onPress={() => copy(workspace.branch!, "Branch name copied")}
+          />
+        ) : null}
+        <MenuItem icon="GitPullRequest" title="PR を関連づける…" theme={theme} onPress={() => setPage("pullRequests")} />
+        <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 8, marginTop: 6 }}>
+          <Button title="Back" theme={theme} onPress={() => setPage("main")} />
         </View>
       </View>
     );
@@ -375,26 +420,8 @@ function MenuBody({
           }
         />
         <MenuItem icon="Tag" title="Labels…" theme={theme} onPress={() => setPage("labels")} />
-        <MenuItem icon="GitPullRequest" title="PR を関連づける" theme={theme} onPress={() => setPage("pullRequests")} />
-        {linkedPullRequests.map((number) => (
-          <MenuItem
-            key={number}
-            icon="Unlink"
-            title={`#${number} の関連づけを解除`}
-            theme={theme}
-            disabled={run.isPending}
-            onPress={() => unlinkPullRequest(number)}
-          />
-        ))}
+        <MenuItem icon="GitBranch" title="Git…" theme={theme} onPress={() => setPage("git")} />
         <MenuItem icon="Copy" title="Copy path" theme={theme} onPress={() => copy(workspace.directory, "Path copied")} />
-        {workspace.branch ? (
-          <MenuItem
-            icon="GitBranch"
-            title="Copy branch name"
-            theme={theme}
-            onPress={() => copy(workspace.branch!, "Branch name copied")}
-          />
-        ) : null}
         <View style={{ height: 1, backgroundColor: theme.colors.border, marginVertical: 6 }} />
         <MenuItem icon="Archive" title="Archive…" theme={theme} danger onPress={() => setPage("archive")} />
       </View>
@@ -402,7 +429,7 @@ function MenuBody({
   }
 
   const pageTitle =
-    page === "rename" ? "Rename workspace" : page === "labels" ? "Labels" : page === "pullRequests" ? "Link pull request" : page === "archive" ? "Archive workspace" : title;
+    page === "rename" ? "Rename workspace" : page === "labels" ? "Labels" : page === "pullRequests" ? "Link pull request" : page === "git" ? "Git" : page === "archive" ? "Archive workspace" : title;
 
   return (
     <Modal title={pageTitle} open onOpenChange={(open) => (open ? undefined : onClose())}>
