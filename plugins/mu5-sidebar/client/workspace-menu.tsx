@@ -145,15 +145,24 @@ function MenuBody({
   const [prError, setPrError] = useState<string | null>(null);
   const linkedPullRequests = useMemo(() => readLinkedPullRequests(workspace?.metadata), [workspace?.metadata]);
   const branchPullRequestEnabled = readBranchPullRequestEnabled(workspace?.metadata);
-  const { pullRequest: branchPullRequest, loading: branchPullRequestLoading } = useBranchPullRequest(
+  const { pullRequest: branchPullRequest } = useBranchPullRequest(
     workspace ?? null,
     page === "pullRequests",
+  );
+  // The PR shown through the branch match is not suggested again; it is unlinked via the switch.
+  const shownBranchPullRequest =
+    branchPullRequestEnabled && branchPullRequest && !linkedPullRequests.includes(branchPullRequest.number)
+      ? branchPullRequest
+      : null;
+  const excludedPullRequests = useMemo(
+    () => (shownBranchPullRequest ? [...linkedPullRequests, shownBranchPullRequest.number] : linkedPullRequests),
+    [linkedPullRequests, shownBranchPullRequest],
   );
   // URLs are not filtered on: they name one PR already.
   const prFilter = /^https?:/.test(prInput.trim()) ? "" : prInput;
   const { suggestions: prSuggestions, loading: prSuggestionsLoading } = usePullRequestSuggestions(
     workspace ?? null,
-    linkedPullRequests,
+    excludedPullRequests,
     prFilter,
     page === "pullRequests",
   );
@@ -241,8 +250,8 @@ function MenuBody({
     });
   };
 
-  const toggleBranchPullRequest = () =>
-    run.mutate(() => handle.setMetadata({ [BRANCH_PULL_REQUEST_METADATA_KEY]: branchPullRequestEnabled ? false : null }));
+  const setBranchPullRequest = (enabled: boolean) =>
+    run.mutate(() => handle.setMetadata({ [BRANCH_PULL_REQUEST_METADATA_KEY]: enabled ? null : false }));
 
   const unlinkPullRequest = (number: number) =>
     run.mutate(() => writePullRequests(linkedPullRequests.filter((n) => n !== number)));
@@ -313,22 +322,6 @@ function MenuBody({
   } else if (page === "pullRequests") {
     body = (
       <View style={{ gap: 8 }}>
-        {workspace?.branch ? (
-          <>
-            <MenuItem
-              icon={branchPullRequestEnabled ? "SquareCheck" : "Square"}
-              title={`ブランチ（${workspace.branch}）の PR を自動で表示`}
-              theme={theme}
-              disabled={run.isPending}
-              onPress={toggleBranchPullRequest}
-            />
-            {branchPullRequestLoading ? null : (
-              <Text style={muted}>
-                {branchPullRequest ? `#${branchPullRequest.number} ${branchPullRequest.title}` : "一致する PR はありません"}
-              </Text>
-            )}
-          </>
-        ) : null}
         <TextInput
           value={prInput}
           onChangeText={(text) => {
@@ -355,6 +348,24 @@ function MenuBody({
             onPress={() => linkPullRequestNumber(pr.number)}
           />
         ))}
+        {shownBranchPullRequest ? (
+          <MenuItem
+            icon="Unlink"
+            title={`#${shownBranchPullRequest.number} の関連づけを解除（ブランチ）`}
+            theme={theme}
+            disabled={run.isPending}
+            onPress={() => setBranchPullRequest(false)}
+          />
+        ) : null}
+        {!branchPullRequestEnabled && workspace?.branch ? (
+          <MenuItem
+            icon="GitBranch"
+            title={`ブランチ（${workspace.branch}）の PR を自動で関連づける`}
+            theme={theme}
+            disabled={run.isPending}
+            onPress={() => setBranchPullRequest(true)}
+          />
+        ) : null}
         {linkedPullRequests.map((number) => (
           <MenuItem
             key={number}
