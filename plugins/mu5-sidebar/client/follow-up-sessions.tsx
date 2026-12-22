@@ -17,6 +17,7 @@ import {
   importedMetadataKey,
   needsImport,
 } from "../shared/follow-up";
+import { followUpLabelColor } from "./follow-up-colors";
 import { scaled } from "./text-scale";
 
 const labels = {
@@ -28,16 +29,6 @@ const labels = {
   draft: "下書きあり",
   reply: "返信待ち",
 } as const;
-
-const statusColors = {
-  permission: "statusWarning",
-  running: "accent",
-  waiting: "foregroundMuted",
-  unread: "statusSuccess",
-  error: "statusDanger",
-  draft: "accent",
-  reply: "foreground",
-} as const satisfies Record<keyof typeof labels, keyof PluginSidebarViewProps["theme"]["colors"]>;
 
 const DraftObserver = memo(function DraftObserver({
   reference,
@@ -108,6 +99,7 @@ function FollowUpRow({
   }
 
   const active = view.active.agent?.key === reference.key;
+  const background = active ? theme.colors.surface2 : theme.colors.surface0;
   return (
     <View style={{ flexDirection: "row", alignItems: "center", borderRadius: 6, backgroundColor: active ? theme.colors.surface2 : undefined }}>
       <Pressable
@@ -117,7 +109,7 @@ function FollowUpRow({
         style={{ flex: 1, minWidth: 0, paddingVertical: 6, paddingHorizontal: 8, gap: 2 }}
       >
         <Text numberOfLines={1} style={{ color: theme.colors.foreground, fontSize: scaled(textScale, 12) }}>{title}</Text>
-        <Text style={{ color: theme.colors[statusColors[status]], fontSize: scaled(textScale, 11) }}>
+        <Text style={{ color: followUpLabelColor(status, background, theme.colors.surface0), fontSize: scaled(textScale, 11) }}>
           {labels[status]}
         </Text>
       </Pressable>
