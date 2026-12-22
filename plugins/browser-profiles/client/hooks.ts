@@ -1,8 +1,9 @@
 import { useRpc, useSettings } from "@getpaseo/plugin/client";
-import { useQuery } from "@tanstack/react-query";
+import { useIsFetching, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type BindingValues, bindingSettings, profileAvatarsRpc, profilesListRpc } from "../shared/profiles";
 
-export const PROFILES_QUERY_KEY = ["browserProfiles", "list"] as const;
+const PROFILES_QUERY_PREFIX = ["browserProfiles"] as const;
+const PROFILES_QUERY_KEY = [...PROFILES_QUERY_PREFIX, "list"] as const;
 
 export function useProfiles() {
   const list = useRpc(profilesListRpc);
@@ -18,10 +19,18 @@ export function useProfiles() {
 export function useAvatars() {
   const avatars = useRpc(profileAvatarsRpc);
   return useQuery({
-    queryKey: ["browserProfiles", "avatars"],
+    queryKey: [...PROFILES_QUERY_PREFIX, "avatars"],
     queryFn: () => avatars({}),
     staleTime: 10 * 60_000,
   });
+}
+
+/** プロファイルの一覧と画像を読み直す。 */
+export function useRefreshProfiles() {
+  const queryClient = useQueryClient();
+  const refreshing = useIsFetching({ queryKey: PROFILES_QUERY_PREFIX }) > 0;
+  const refresh = () => void queryClient.invalidateQueries({ queryKey: PROFILES_QUERY_PREFIX });
+  return { refresh, refreshing };
 }
 
 /** バインド設定の読み書き。保存が競合したら読み直す。 */

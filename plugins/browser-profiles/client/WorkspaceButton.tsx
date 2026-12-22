@@ -6,7 +6,8 @@ import { DEFAULT_LABEL, setButtonLabel } from "./buttonRegistry";
 import { ProfileAvatar } from "./ProfileAvatar";
 import { formatDeviceId } from "../shared/profiles";
 import { CopyButton } from "./CopyButton";
-import { useBindings, useProfiles } from "./hooks";
+import { useBindings, useProfiles, useRefreshProfiles } from "./hooks";
+import { RefreshButton } from "./RefreshButton";
 
 /**
  * ヘッダーボタンのアイコン。ホストはアイコン枠を 16×16 に固定するので、ここには地球儀だけを描く。
@@ -27,6 +28,7 @@ export function BindingIcon(props: PluginButtonIconProps) {
 export function BindingPopover({ theme, workspaceId, close }: PluginButtonContentProps) {
   const { values, update, saveError } = useBindings();
   const profiles = useProfiles();
+  const { refresh, refreshing } = useRefreshProfiles();
   const current = values?.workspaceBindings[workspaceId];
   const usable = (profiles.data ?? []).filter((p) => p.hasClaudeExtension);
 
@@ -42,12 +44,18 @@ export function BindingPopover({ theme, workspaceId, close }: PluginButtonConten
 
   return (
     <View style={{ flex: 1, minHeight: 0, padding: 8, gap: 6, minWidth: 240 }}>
-      <Text style={{ color: theme.colors.foreground, fontSize: 13, fontWeight: "600" }}>
-        Chrome プロファイル (Claude in Chrome)
-      </Text>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+        <Text style={{ flex: 1, color: theme.colors.foreground, fontSize: 13, fontWeight: "600" }}>
+          Chrome プロファイル (Claude in Chrome)
+        </Text>
+        <RefreshButton theme={theme} refreshing={refreshing} onPress={refresh} />
+      </View>
       <ScrollView style={{ flexShrink: 1, minHeight: 0 }} contentContainerStyle={{ gap: 6 }}>
       {profiles.isLoading ? <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12 }}>読み込み中…</Text> : null}
-      {!profiles.isLoading && usable.length === 0 ? (
+      {profiles.error ? (
+        <Text style={{ color: theme.colors.statusDanger, fontSize: 12 }}>{String(profiles.error)}</Text>
+      ) : null}
+      {!profiles.isLoading && !profiles.error && usable.length === 0 ? (
         <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12 }}>
           拡張が入っているプロファイルが見つかりません。
         </Text>

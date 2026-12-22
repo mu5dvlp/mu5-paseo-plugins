@@ -1,16 +1,15 @@
 import type { PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { SettingsAction, SettingsCard, SettingsSection, TextInput } from "@getpaseo/plugin/client/ui";
-import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { formatDeviceId } from "../shared/profiles";
 import { CopyButton } from "./CopyButton";
 import { ProfileAvatar } from "./ProfileAvatar";
-import { PROFILES_QUERY_KEY, useBindings, useProfiles } from "./hooks";
+import { useBindings, useProfiles, useRefreshProfiles } from "./hooks";
 
 export function SettingsScreen({ theme, layout }: PluginSurfaceProps) {
   const profiles = useProfiles();
-  const queryClient = useQueryClient();
+  const { refresh } = useRefreshProfiles();
   const { values, update, saveError } = useBindings();
   const [path, setPath] = useState("");
   const [profileDir, setProfileDir] = useState<string | undefined>(undefined);
@@ -36,7 +35,7 @@ export function SettingsScreen({ theme, layout }: PluginSurfaceProps) {
             label="再読み込み"
             hint="Chrome のプロファイルと、Claude in Chrome 拡張の deviceId を読み直します。"
             actionLabel="再読み込み"
-            onPress={() => void queryClient.invalidateQueries({ queryKey: PROFILES_QUERY_KEY })}
+            onPress={refresh}
           />
           <View style={{ padding: layout.compact ? 8 : 12, gap: 8 }}>
             {profiles.isLoading ? <Text style={muted}>読み込み中…</Text> : null}

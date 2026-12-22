@@ -7,7 +7,7 @@ Chrome プロファイルを Paseo のワークスペース（またはパス）
 Paseo への登場箇所:
 
 - 設定画面 `settings`（`addSettingsScreen`）: プロファイル一覧（名前・メール・拡張・表示名・deviceId・エラー、再読み込み）とパスのバインドの編集。
-- 全ワークスペースのヘッダーボタン `browser-profile`（`addHeaderButton`）: ポップオーバーで拡張入りプロファイルを選ぶ／解除。
+- 全ワークスペースのヘッダーボタン `browser-profile`（`addHeaderButton`）: ポップオーバーで拡張入りプロファイルを選ぶ／解除。右上の再読み込みボタンで一覧と画像を読み直せる（開いたまま）。
 
 ## 2. 構成
 
@@ -18,8 +18,9 @@ Paseo への登場箇所:
 | `server/chrome-profiles.ts` | Chrome の `Local State` と、各プロファイルの拡張 `Local Extension Settings/<拡張ID>` の LevelDB（`.log` / `.ldb`、Snappy 展開）を直接読む。`bridgeDeviceId` / `bridgeDisplayName` / `bridgeDefaultDisplayName` だけ取り出す。読み取り専用 |
 | `server/avatars.ts` | `Local State` の `gaia_picture_file_name` / `profile_highlight_color` から、各プロファイルの画像（PNG をデータ URI に）と色を読む。PNG 署名と 512KB 上限を確認、ディレクトリ名・ファイル名にパス区切りがあれば読まない |
 | `index.server.ts` | `registerSettings`、RPC ハンドラ、`agent.open.before` フック、`buildInstruction`（指示文） |
-| `client/hooks.ts` | `useProfiles`（react-query で RPC）、`useBindings`（設定の読み書き。保存が競合したら `reload`） |
-| `client/WorkspaceButton.tsx` | ヘッダーボタンのアイコン部品（地球儀だけ。ラベルの書き換えも担う）とポップオーバー。プロファイルの一覧は `ScrollView`（`/client/ui`）で囲み、見出しと注記は固定する（ポップオーバーは高さ上限があり、ホストはスクロールを付けない） |
+| `client/hooks.ts` | `useProfiles`（react-query で RPC）、`useRefreshProfiles`（一覧と画像のクエリを無効化して読み直し、読み込み中かも返す。設定画面とポップオーバーで共有）、`useBindings`（設定の読み書き。保存が競合したら `reload`） |
+| `client/WorkspaceButton.tsx` | ヘッダーボタンのアイコン部品（地球儀だけ。ラベルの書き換えも担う）とポップオーバー。プロファイルの一覧は `ScrollView`（`/client/ui`）で囲み、見出し（右端に `RefreshButton`）と注記は固定する（ポップオーバーは高さ上限があり、ホストはスクロールを付けない）。一覧の取得に失敗したらエラーを一覧欄に出す |
+| `client/RefreshButton.tsx` | プロファイル再読み込みのアイコンボタン（`RefreshCw`）。読み込み中は `ActivityIndicator` に替え、枠は 22×22 で固定 |
 | `client/buttonRegistry.ts` | ワークスペースごとのヘッダーボタンの登録と現在のラベル。`setButtonLabel` は変化時だけ `update` する |
 | `client/ProfileAvatar.tsx` | プロファイル画像の丸アイコン。画像が無ければプロファイル色の丸に頭文字。ポップオーバーと設定画面の一覧で使う（ヘッダーボタンのアイコンは地球儀のまま） |
 | `client/CopyButton.tsx` | deviceId のコピーボタン（`copyText`、`/client/ui`）。設定画面とポップオーバーで使う |
