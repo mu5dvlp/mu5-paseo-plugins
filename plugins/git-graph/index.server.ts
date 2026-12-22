@@ -2,8 +2,17 @@ import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { checkoutBranch, createBranch, deleteBranch } from "./server/branches";
 import { cherryPick } from "./server/cherryPick";
 import { readBranches, readLog } from "./server/git";
+import {
+  addRemote,
+  fetchRemote,
+  readRemotes,
+  removeRemote,
+  renameRemote,
+  setRemoteUrl,
+} from "./server/remotes";
 import { createTag, deleteTag, pushTag } from "./server/tags";
 import {
+  addRemoteRpc,
   branchSettings,
   checkoutBranchRpc,
   cherryPickRpc,
@@ -11,9 +20,14 @@ import {
   createTagRpc,
   deleteBranchRpc,
   deleteTagRpc,
+  fetchRemoteRpc,
   gitBranchesRpc,
   gitLogRpc,
+  gitRemotesRpc,
   pushTagRpc,
+  removeRemoteRpc,
+  renameRemoteRpc,
+  setRemoteUrlRpc,
 } from "./shared/git";
 
 export default function contribute(server: PluginServerContext) {
@@ -29,5 +43,11 @@ export default function contribute(server: PluginServerContext) {
   server.handle(checkoutBranchRpc, checkoutBranch);
   server.handle(deleteBranchRpc, deleteBranch);
   server.handle(cherryPickRpc, cherryPick);
+  server.handle(gitRemotesRpc, readRemotes);
+  server.handle(addRemoteRpc, addRemote);
+  server.handle(removeRemoteRpc, removeRemote);
+  server.handle(renameRemoteRpc, renameRemote);
+  server.handle(setRemoteUrlRpc, setRemoteUrl);
+  server.handle(fetchRemoteRpc, fetchRemote);
   return () => {};
 }

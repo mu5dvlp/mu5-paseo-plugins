@@ -9,7 +9,7 @@ mu5dvlp の Paseo プラグイン集。各プラグインは `plugins/<name>` �
 | [`plugins/dependabot-dashboard`](plugins/dependabot-dashboard) | `dependabot-dashboard` | 閲覧できる全リポジトリの Dependabot アラートを 1 画面に集約 |
 | [`plugins/docker-dashboard`](plugins/docker-dashboard) | `docker-dashboard` | Docker Compose のプロジェクトとコンテナを一覧し、起動・停止・再起動・ログ表示 |
 | [`plugins/gh-auth-selector`](plugins/gh-auth-selector) | `paseo-gh-auth-selector` | サイドバーから GitHub CLI (`gh`) のアカウントを切り替え |
-| [`plugins/git-graph`](plugins/git-graph) | `paseo-git-graph` | ワークスペースの Git コミットグラフをパネル表示し、右クリックメニューからタグ・ブランチの操作と cherry-pick、コミットの検索ができる |
+| [`plugins/git-graph`](plugins/git-graph) | `paseo-git-graph` | ワークスペースの Git コミットグラフをパネル表示し、右クリックメニューからタグ・ブランチの操作と cherry-pick、コミットの検索、リモートの管理ができる |
 | [`plugins/mu5-sidebar`](plugins/mu5-sidebar) | `mu5-sidebar` | プロジェクト区切り・アイコン・並べ替え・非表示・ワークスペース操作付きのサイドバービュー |
 
 ## インストール

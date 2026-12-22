@@ -2,7 +2,7 @@
 
 ## 1. 概要
 
-ワークスペースの Git コミットグラフ (`git log --graph` 相当) を Paseo のパネルに表示し、コミット行の右クリック (web / デスクトップ) または長押し (モバイル) のコンテキストメニューからタグの作成・削除・push、ブランチの作成・チェックアウト・削除、cherry-pick、コミットハッシュのコピーができるプラグイン。ツールバーの検索でコミットを探すこともできる（クライアントのみ、読み込み済みの範囲）。`git` はデーモン側で実行し、レーン配置と描画はクライアントが行う。リポジトリへ書き込む判断は `docs/adr/0006-git-graph-write-operations.md`、ブランチ・cherry-pick・検索は `docs/adr/0009-git-graph-branch-and-cherry-pick.md` に記録する。表示するブランチはツールバーのブランチボタンから選べ、選択はプロジェクトごとに保存される。プラグイン ID は `paseo-git-graph`、要求 Paseo は `>=0.19.2`。
+ワークスペースの Git コミットグラフ (`git log --graph` 相当) を Paseo のパネルに表示し、コミット行の右クリック (web / デスクトップ) または長押し (モバイル) のコンテキストメニューからタグの作成・削除・push、ブランチの作成・チェックアウト・削除、cherry-pick、コミットハッシュのコピーができるプラグイン。ツールバーの検索でコミットを探すこともできる（クライアントのみ、読み込み済みの範囲）。ツールバーの「リモートを管理」から、リモートの一覧・追加・削除・名前変更・URL 変更・fetch もできる。`git` はデーモン側で実行し、レーン配置と描画はクライアントが行う。リポジトリへ書き込む判断は `docs/adr/0006-git-graph-write-operations.md`、ブランチ・cherry-pick・検索は `docs/adr/0009-git-graph-branch-and-cherry-pick.md`、リモートの管理は `docs/adr/0013-git-graph-remote-management.md` に記録する。表示するブランチはツールバーのブランチボタンから選べ、選択はプロジェクトごとに保存される。プラグイン ID は `paseo-git-graph`、要求 Paseo は `>=0.19.2`。
 
 Paseo への登場箇所 (`index.client.tsx`):
 
@@ -17,16 +17,19 @@ Paseo への登場箇所 (`index.client.tsx`):
 | `paseo-plugin.json` | プラグイン ID・名前・Paseo バージョン要件 |
 | `package.json` | 配布対象 (`files`)、`typecheck` (`tsc --noEmit`)、依存 (`@getpaseo/plugin` 0.19.2 ほか) |
 | `index.client.tsx` | クライアント入口。パネル、Command Center 項目、ヘッダーボタンを登録し、解除関数を返す |
-| `index.server.ts` | サーバー入口。`branchSettings` を `registerSettings` で登録し、`git-graph.log` / `git-graph.branches` / `git-graph.tag.create` / `git-graph.tag.delete` / `git-graph.tag.push` / `git-graph.branch.create` / `git-graph.branch.checkout` / `git-graph.branch.delete` / `git-graph.cherry-pick` のハンドラを登録する |
-| `shared/git.ts` | RPC 契約 (`gitLogRpc` / `gitBranchesRpc` / `createTagRpc` / `deleteTagRpc` / `pushTagRpc` / `createBranchRpc` / `checkoutBranchRpc` / `deleteBranchRpc` / `cherryPickRpc`)、zod スキーマ、ブランチ選択の設定 (`branchSettings`)、`DEFAULT_SELECTION`、`DEFAULT_LIMIT` |
+| `index.server.ts` | サーバー入口。`branchSettings` を `registerSettings` で登録し、`git-graph.log` / `git-graph.branches` / `git-graph.tag.create` / `git-graph.tag.delete` / `git-graph.tag.push` / `git-graph.branch.create` / `git-graph.branch.checkout` / `git-graph.branch.delete` / `git-graph.cherry-pick` / `git-graph.remotes` / `git-graph.remote.add` / `git-graph.remote.remove` / `git-graph.remote.rename` / `git-graph.remote.set-url` / `git-graph.remote.fetch` のハンドラを登録する |
+| `shared/git.ts` | RPC 契約 (`gitLogRpc` / `gitBranchesRpc` / `createTagRpc` / `deleteTagRpc` / `pushTagRpc` / `createBranchRpc` / `checkoutBranchRpc` / `deleteBranchRpc` / `cherryPickRpc` / `gitRemotesRpc` / `addRemoteRpc` / `removeRemoteRpc` / `renameRemoteRpc` / `setRemoteUrlRpc` / `fetchRemoteRpc`)、zod スキーマ、ブランチ選択の設定 (`branchSettings`)、`DEFAULT_SELECTION`、`DEFAULT_LIMIT` |
 | `server/git.ts` | git 実行のラッパー (`git`、`timeout` / `env` を任意指定できる)、`git log` の出力パース (`parseLog`)、ブランチ一覧 (`listBranches`、サーバー内で再利用するため export)、`readLog` / `readBranches` |
 | `server/common.ts` | 書き換え操作の共通部品: `NOT_REPO`、`envWith` (`process.env` を展開して env を足す)、認証情報のマスク (`redact`)、`errorText` / `fail`、`succeeds` / `isRepo` / `validCommit` |
 | `server/tags.ts` | タグ操作 (`createTag` / `deleteTag` / `pushTag`)、タグ名・リモートの検証 |
 | `server/branches.ts` | ブランチ操作 (`createBranch` / `checkoutBranch` / `deleteBranch`)、ブランチ名の検証 |
 | `server/cherryPick.ts` | `cherryPick` (事前チェック、失敗時の abort) |
+| `server/remotes.ts` | リモート操作 (`readRemotes` / `addRemote` / `removeRemote` / `renameRemote` / `setRemoteUrl` / `fetchRemote`)、リモート名・URL の検証 (`validNewName` / `cleanUrl`)、URL の認証情報のマスク (`maskUrl`) |
 | `client/ContextMenu.tsx` | 汎用コンテキストメニュー (`MenuEntry` = item / header / separator)。パネル全面の透明な背景と、位置調整つきのメニュー |
 | `client/TagDialogs.tsx` | タグの作成・削除・push のダイアログ (SDK の `Modal`、`useMutation`)。`Shell` / `Checkbox` / `Label` / `inputStyle` はブランチ側のダイアログでも使う |
 | `client/BranchDialogs.tsx` | ブランチの作成・チェックアウト・削除と cherry-pick の確認ダイアログ |
+| `client/RemotePanel.tsx` | リモートの一覧 (`RemotePanel`)。ツールバーの下に出す。行ごとに fetch・URL 変更・名前変更・削除のボタン |
+| `client/RemoteDialogs.tsx` | リモートの追加・削除・名前変更・URL 変更のダイアログ (`Shell` を使う) |
 | `client/web.ts` | 右クリック用の `contextMenuProps`。web 以外では空オブジェクト |
 | `client/layout.ts` | レーン (列) 割り当て `layoutGraph` |
 | `client/GitGraphPanel.tsx` | パネル UI。行描画 (React Native の View で線を描く)、詳細表示、ツールバー、コミット検索 (`SearchBar`)、react-query、設定の読み書き |
@@ -48,6 +51,13 @@ Paseo への登場箇所 (`index.client.tsx`):
 - `git-graph.branch.checkout`: 入力 `{ directory, ref (完全名、1〜1024) }`。出力 `{ ok: true }` または `{ ok: false, error }`。
 - `git-graph.branch.delete`: 入力 `{ directory, name (ローカルブランチの短縮名), force (既定 false) }`。出力は checkout と同じ。
 - `git-graph.cherry-pick`: 入力 `{ directory, commit }`。出力は checkout と同じ。
+- `git-graph.remotes`: 入力 `{ directory }`、出力 `{ ok: true, remotes: Remote[] }` または `{ ok: false, error }`。
+- `git-graph.remote.add`: 入力 `{ directory, name (1〜255), url (1〜2048), fetch (既定 false) }`。出力は `{ ok: true, fetchError: string|null }` または `{ ok: false, error }`。`fetchError` はリモートは追加できたが fetch に失敗したとき。
+- `git-graph.remote.remove`: 入力 `{ directory, name }`。出力は checkout と同じ。
+- `git-graph.remote.rename`: 入力 `{ directory, name, newName }`。出力は checkout と同じ。
+- `git-graph.remote.set-url`: 入力 `{ directory, name, url }`。fetch 用の URL (`remote.<name>.url`) だけを変える。出力は checkout と同じ。
+- `git-graph.remote.fetch`: 入力 `{ directory, name }`。出力は checkout と同じ。
+- `Remote` = `{ name, url: string|null (fetch 用、認証情報は伏せる), pushUrl: string|null (fetch 用と違うときだけ), masked (伏せた箇所があるか) }`。
 - `Commit` = `{ hash, parents[], refs[], author, email, timestamp (秒), subject }`。
 - `Branch` = `{ ref (refs/heads/... など完全名), name (短縮名), kind: "local"|"remote", current, upstream: string|null }`。
 - `BranchSelection` = `{ mode: "all"|"head"|"custom", refs: string[] }`。`refs` は各 1024 文字以下、最大 1000 件、既定 `[]`。
@@ -123,6 +133,28 @@ push は環境変数 `GIT_TERMINAL_PROMPT=0` とタイムアウト 60 秒で実�
 
 検証の順: リポジトリ → コミット (タグ作成と同じ) → `symbolic-ref -q HEAD` (detached は拒否) → HEAD 自体は拒否 → `rev-list --parents -n 1` で親が 2 つ以上 (マージ) は拒否 → `CHERRY_PICK_HEAD` が既にあれば (ユーザーの cherry-pick が進行中) 拒否。後の abort でそれを取り消さないため → `status --porcelain --untracked-files=no` が空でなければ「未コミットの変更があります」(追跡外ファイルは許し、上書きになる場合は git 自身が拒否する)。実行は `cherry-pick --end-of-options <hash>`、env は `envWith({ GIT_EDITOR: "true", GIT_TERMINAL_PROMPT: "0" })`。失敗したら `rev-parse --verify --quiet CHERRY_PICK_HEAD` を見て、あれば `ls-files -u` でコンフリクトか空の変更かを判定してから `cherry-pick --abort` し、「コンフリクトしたため取り消しました: …」または「変更が空になるため…取り消しました: …」を返す。abort に失敗したら手動での abort を促すエラーを返す。
 
+### リモート操作 (`server/remotes.ts`)
+
+タグ・ブランチと同じく、クライアント入力は信頼しない。検証をすべて終えてから書き換える。値はすべて `--end-of-options` の後ろに置く。
+
+- 既存のリモートの名前: `git remote` の出力のどれかと完全一致すること。先頭 `-` は弾かない (`-x` というリモートが既にあっても削除できるようにする。`--end-of-options` の後ろなのでオプションにはならない)。
+- 新しい名前 (add / rename の `newName`): 空と先頭 `-` を弾き、`check-ref-format refs/remotes/<name>/x` が成功すること。`git remote add --end-of-options -x <url>` は成功してしまうので、自前で弾く。既に同名があればエラー。
+- URL (`cleanUrl`): trim した値を使う。空、先頭 `-`、制御文字 (`/[\x00-\x1f\x7f]/`)、`<transport>::<address>` 形式 (`/^[A-Za-z0-9][A-Za-z0-9+.-]*::/`、`ext::` など) を弾く。スキームは限定しない (ローカルのパスや `git@host:path` も通す)。
+- 一覧 (`readRemotes`): `git remote` の各名前について `remote get-url --end-of-options <name>` と `remote get-url --push --end-of-options <name>` (それぞれ最初の行) を並列に実行する。URL は `maskUrl` で伏せてから返す。`http(s)://` はユーザー情報の全体を `***` に、それ以外の `scheme://` はパスワードだけを `***` にする (`ssh://git@host/...` は変えない)。push 用が fetch 用と同じなら `pushUrl: null`。URL の無いリモートでは、git が名前をそのまま URL として返す。
+- add: `remote add --end-of-options <name> <url>`。`fetch` なら続けて fetch。fetch の失敗は `{ ok: true, fetchError }` で返し、リモートは残す。
+- remove: `remote remove --end-of-options <name>`。リモート追跡ブランチと、それを追跡先にするブランチの upstream 設定も消える (git の仕様)。
+- rename: `remote rename --end-of-options <name> <newName>` (タイムアウト 60 秒)。
+- set-url: `remote set-url --end-of-options <name> <url>`。`pushurl` は変えない。
+- fetch: `fetch --end-of-options <name>`、env は `envWith({ GIT_TERMINAL_PROMPT: "0" })`、タイムアウト 120 秒。`--prune` は付けない。
+
+### リモートの一覧 (クライアント)
+
+- ツールバーの「リモートを管理」(アイコン `Cloud`) で `RemotePanel` を開閉する。ブランチピッカーと同じ場所に出し、片方を開くともう片方を閉じる。
+- 一覧: キー `["git-graph-remotes", directory]`。パネルを開いている間だけ有効、フォーカス復帰で再取得。定期取得はしない。
+- 追加・削除・名前変更・URL 変更は `RemoteDialogs.tsx` のダイアログを通し、結果は他のダイアログと同じ `onDone` で処理する (`["git-graph-remotes", directory]` も無効化する)。
+- fetch はダイアログを挟まず、`GitGraphPanel` の `useMutation` が直接呼ぶ。実行中はその行にスピナーを出し、他の行の fetch ボタンを無効にする。終わったらトーストを出し、ログ・ブランチ一覧・リモート一覧のクエリを無効化する。
+- URL 変更のダイアログは、`masked` のリモートでは入力欄を空にする (伏せた URL をそのまま保存させないため)。
+
 ### コンテキストメニュー (クライアント)
 
 - `CommitRow` の `Pressable` に `onLongPress` と `contextMenuProps` (web の `onContextMenu`) を付け、`GitGraphPanel` の `openMenu` がルート View の `measureInWindow` でパネル内座標に直して `menu` state を設定する。
@@ -143,10 +175,11 @@ push は環境変数 `GIT_TERMINAL_PROMPT=0` とタイムアウト 60 秒で実�
 - `custom` 選択ではタグを含めない (`--tags` は `all` のときだけ)。`head` も同様。
 - 大きなリポジトリでは、`--max-count` の 5001 件まで、タイムアウト 20 秒、出力 64MB が上限。`--date-order` のため全体の走査コストはリポジトリ規模に依存する。
 - 描画は FlatList (`initialNumToRender` 40、`windowSize` 11)。行高は固定 26px。
-- 読み取りに加えて、タグ操作のために書き込みも行う (`docs/adr/0006-git-graph-write-operations.md`)。実行するのは `log` / `for-each-ref` / `rev-parse` / `symbolic-ref` / `remote` / `tag` / `tag -d` / `push` / `check-ref-format` / `show-ref` / `branch` / `branch -d` / `branch -D` / `switch` / `switch -c --track` / `cherry-pick` / `cherry-pick --abort` / `status --porcelain --untracked-files=no` / `rev-list` / `ls-files -u` (ブランチ・cherry-pick は `docs/adr/0009-git-graph-branch-and-cherry-pick.md`)。
+- 読み取りに加えて、タグ操作のために書き込みも行う (`docs/adr/0006-git-graph-write-operations.md`)。実行するのは `log` / `for-each-ref` / `rev-parse` / `symbolic-ref` / `remote` / `tag` / `tag -d` / `push` / `check-ref-format` / `show-ref` / `branch` / `branch -d` / `branch -D` / `switch` / `switch -c --track` / `cherry-pick` / `cherry-pick --abort` / `status --porcelain --untracked-files=no` / `rev-list` / `ls-files -u` / `remote add` / `remote remove` / `remote rename` / `remote set-url` / `remote get-url` / `fetch` (ブランチ・cherry-pick は `docs/adr/0009-git-graph-branch-and-cherry-pick.md`、リモートは `docs/adr/0013-git-graph-remote-management.md`)。
 - チェックアウトはワークスペースの作業ツリーを切り替える。`--force` は使わないので、未コミットの変更と衝突したときは失敗する。cherry-pick は追跡中のファイルに未コミットの変更がないときだけ実行する。
 - 検索はまだ読み込んでいないコミットには効かない。
-- push はデーモンのホストの git の認証情報を使う。プロンプトは出さず、認証が必要で通らなければ失敗として返す。
+- リモートを削除・名前変更すると、保存済みのブランチ選択にあるそのリモートのブランチは `missingRefs` になる (選択の書き換えはしない)。
+- push と fetch はデーモンのホストの git の認証情報を使う。プロンプトは出さず、認証が必要で通らなければ失敗として返す。
 - 設定の保存先はデーモンのホスト (scope `host`)。別ホストのデーモンには引き継がれない。
 
 ## 5. 変更時の注意
@@ -159,8 +192,9 @@ push は環境変数 `GIT_TERMINAL_PROMPT=0` とタイムアウト 60 秒で実�
 - `selection` は `git-graph` のクエリキーに入っている。選択の形を変えると別キャッシュになる。ブランチ一覧キーを変えるなら `GitGraphPanel.tsx` だけを直せばよい。
 - タグ操作の検証 (リポジトリ → コミット → タグ名 → リモート → 存在) と `--end-of-options` を外さない。クライアント入力をコマンド文字列に連結しない。エラー文・ログの `redact` も外さない。
 - ブランチ操作・cherry-pick も同じ。`--force` / `--discard-changes` を足さない。ブランチ名は `check-ref-format refs/heads/<name>` + 先頭 `-` の拒否 (`--branch` は `--end-of-options` と併用できない)。チェックアウト・削除の対象は `listBranches` と照合する。cherry-pick は失敗後に途中状態 (`CHERRY_PICK_HEAD`) を残さない。
+- リモート操作も同じ。新しい名前と URL の検証 (`validNewName` / `cleanUrl`) を外さない。git 自身は `-x` という名前や `--upload-pack=x` という URL、空の URL を受け付ける (`docs/history/2026-12-22-git-graph-remote-commands-pitfalls.md`)。一覧で返す URL は必ず `maskUrl` を通し、生の URL をログやエラー文に出さない。fetch に `--prune` を足さない。
 - `server/common.ts` の `envWith` を使い、`execCommand` の `env` には必ず `process.env` を展開する。
-- RPC 名は `git-graph.log` / `git-graph.branches` / `git-graph.tag.create` / `git-graph.tag.delete` / `git-graph.tag.push` / `git-graph.branch.create` / `git-graph.branch.checkout` / `git-graph.branch.delete` / `git-graph.cherry-pick`。変更時は `shared/git.ts` と `index.server.ts`、クライアントの `useRpc` を揃える。
+- RPC 名は `git-graph.log` / `git-graph.branches` / `git-graph.tag.create` / `git-graph.tag.delete` / `git-graph.tag.push` / `git-graph.branch.create` / `git-graph.branch.checkout` / `git-graph.branch.delete` / `git-graph.cherry-pick` / `git-graph.remotes` / `git-graph.remote.add` / `git-graph.remote.remove` / `git-graph.remote.rename` / `git-graph.remote.set-url` / `git-graph.remote.fetch`。変更時は `shared/git.ts` と `index.server.ts`、クライアントの `useRpc` を揃える。
 - `limit` の上限 5000 は `shared/git.ts` (スキーマ) と `GitGraphPanel.tsx` (`Math.min(.., 5000)`) の 2 か所にある。
 - 配布物は `package.json` の `files` に列挙されたものだけ。ファイルを足したら `files` も更新する (`client/` などはディレクトリ単位で含まれる)。
 - 確認は `npm run typecheck`。反映は `paseo plugin reload paseo-git-graph`。

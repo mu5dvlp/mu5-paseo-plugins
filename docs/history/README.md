@@ -26,6 +26,7 @@
 
 ## 一覧
 
+- [2026-12-22 git-graph のリモート操作で、想定と違った git の仕様](2026-12-22-git-graph-remote-commands-pitfalls.md)
 - [2026-12-17 browser-profiles のヘッダーボタンとプロファイル画像の表示崩れ](2026-12-17-browser-profiles-header-and-avatar-rendering.md)
 - [2026-12-14 git-graph のブランチ操作・cherry-pick で、想定と違った git の仕様](2026-12-14-git-graph-branch-commands-pitfalls.md)
 - [2026-12-14 ローカルから GitHub へ切り替えるとき、git-graph の設定をまた消した](2026-12-14-plugin-remove-wiped-settings-again.md)

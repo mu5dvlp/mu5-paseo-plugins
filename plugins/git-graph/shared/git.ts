@@ -176,3 +176,68 @@ export const cherryPickRpc = defineRpc({
   }),
   output: okOnly,
 });
+
+export const remoteSchema = z.object({
+  name: z.string(),
+  /** Fetch URL with credentials masked, or null when git reports none. */
+  url: z.string().nullable(),
+  /** Push URL with credentials masked. Null when it is the same as the fetch URL. */
+  pushUrl: z.string().nullable(),
+  /** True when credentials were masked, so `url` / `pushUrl` are not the stored values. */
+  masked: z.boolean(),
+});
+
+export type Remote = z.infer<typeof remoteSchema>;
+
+export const gitRemotesRpc = defineRpc({
+  name: "git-graph.remotes",
+  input: z.object({ directory: z.string() }),
+  output: z.discriminatedUnion("ok", [
+    z.object({ ok: z.literal(true), remotes: z.array(remoteSchema) }),
+    z.object({ ok: z.literal(false), error: z.string() }),
+  ]),
+});
+
+const remoteName = z.string().min(1).max(255);
+const remoteUrl = z.string().min(1).max(2048);
+
+export const addRemoteRpc = defineRpc({
+  name: "git-graph.remote.add",
+  input: z.object({
+    directory: z.string(),
+    name: remoteName,
+    url: remoteUrl,
+    /** Fetch from the new remote after adding it. */
+    fetch: z.boolean().default(false),
+  }),
+  output: z.discriminatedUnion("ok", [
+    /** fetchError is set when the remote was added but the fetch failed. */
+    z.object({ ok: z.literal(true), fetchError: z.string().nullable() }),
+    z.object({ ok: z.literal(false), error: z.string() }),
+  ]),
+});
+
+export const removeRemoteRpc = defineRpc({
+  name: "git-graph.remote.remove",
+  input: z.object({ directory: z.string(), name: remoteName }),
+  output: okOnly,
+});
+
+export const renameRemoteRpc = defineRpc({
+  name: "git-graph.remote.rename",
+  input: z.object({ directory: z.string(), name: remoteName, newName: remoteName }),
+  output: okOnly,
+});
+
+/** Changes the fetch URL (remote.<name>.url). A separate pushurl is left as it is. */
+export const setRemoteUrlRpc = defineRpc({
+  name: "git-graph.remote.set-url",
+  input: z.object({ directory: z.string(), name: remoteName, url: remoteUrl }),
+  output: okOnly,
+});
+
+export const fetchRemoteRpc = defineRpc({
+  name: "git-graph.remote.fetch",
+  input: z.object({ directory: z.string(), name: remoteName }),
+  output: okOnly,
+});

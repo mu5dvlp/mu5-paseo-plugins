@@ -43,23 +43,40 @@
 
 検索の対象は読み込み済みのコミットだけです。まだ読み込んでいない分（「さらに読み込む」の先）は探せません。
 
-push は Paseo のデーモンが動いているマシンの git の認証情報で実行します。認証を求められる場合は入力待ちにならず失敗します。
+## リモートの管理
+
+ツールバーの雲のボタン（「リモートを管理」）で、リモートの一覧を開きます。名前と fetch 用の URL が出ます。push 用の URL が別に設定されているときは、それも出ます。URL に認証情報（トークンやパスワード）が含まれるときは `***` に伏せて表示します。
+
+- 「追加…」: 名前と URL を入力します。「追加後に fetch」（既定はオン）を選ぶと、続けて fetch します。追加に成功して fetch だけ失敗したときは、その旨を通知します。
+- fetch（下向き矢印）: そのリモートから fetch します。確認は出ません。`--prune` は付けないので、リモートで消えたブランチのリモート追跡ブランチは残ります。
+- URL を変更（リンク）: fetch 用の URL を変更します。push 用の URL が別に設定されているときは、そちらは変わりません。現在の URL に認証情報が含まれるときは、入力欄が空で開くので URL 全体を入力します。
+- 名前を変更（鉛筆）: リモート追跡ブランチ（`origin/...`）の名前も変わります。
+- 削除（ごみ箱）: リポジトリの設定からリモートを外します。そのリモート追跡ブランチと、それを追跡先にしているブランチの upstream 設定も消えます。リモート側のリポジトリは変更しません。
+
+リモートを削除・名前変更すると、表示ブランチでそのリモートのブランチを個別に選んでいた場合は見つからなくなります（警告が出るので、選び直してください）。
+
+`-` で始まる名前や URL、`ext::` のような `<transport>::<address>` 形式の URL は登録できません。
+
+fetch と push は Paseo のデーモンが動いているマシンの git の認証情報で実行します。認証を求められる場合は入力待ちにならず失敗します。
 
 ## 構成
 
 ```
-shared/git.ts             RPC 契約（ログ・ブランチ一覧・タグ・ブランチ・cherry-pick）とブランチ選択の設定
+shared/git.ts             RPC 契約（ログ・ブランチ一覧・タグ・ブランチ・cherry-pick・リモート）とブランチ選択の設定
 server/git.ts             git log・git for-each-ref の実行とパース（デーモン側）
 server/common.ts          書き換え操作の共通部品（検証・エラー整形・認証情報のマスク）
 server/tags.ts            タグの作成・削除・push（入力検証つき）
 server/branches.ts        ブランチの作成・チェックアウト・削除（入力検証つき）
 server/cherryPick.ts      cherry-pick（失敗時は取り消し）
+server/remotes.ts         リモートの一覧・追加・削除・名前変更・URL 変更・fetch（入力検証つき）
 client/layout.ts          レーン（列）割り当てアルゴリズム
 client/GitGraphPanel.tsx  パネル UI（React Native View で線を描画）
 client/BranchPicker.tsx   表示ブランチの選択 UI
 client/ContextMenu.tsx    コミット行のコンテキストメニュー
 client/TagDialogs.tsx     タグ作成・削除・push のダイアログ
 client/BranchDialogs.tsx  ブランチ作成・チェックアウト・削除、cherry-pick のダイアログ
+client/RemotePanel.tsx    リモートの一覧
+client/RemoteDialogs.tsx  リモートの追加・削除・名前変更・URL 変更のダイアログ
 client/web.ts             右クリックの受け取り（web のみ）
 index.client.tsx          パネル、ヘッダーボタン、Command Center 項目の登録
 index.server.ts           RPC ハンドラ登録

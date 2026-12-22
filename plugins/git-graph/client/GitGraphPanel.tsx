@@ -5,7 +5,7 @@ import {
   useWorkspace,
 } from "@getpaseo/plugin/client";
 import { copyText, Icon, TextInput, useToast } from "@getpaseo/plugin/client/ui";
-import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, FlatList, Pressable, Text, View } from "react-native";
 import {
@@ -14,11 +14,16 @@ import {
   type Commit,
   DEFAULT_LIMIT,
   DEFAULT_SELECTION,
+  fetchRemoteRpc,
   gitBranchesRpc,
   gitLogRpc,
+  gitRemotesRpc,
+  type Remote,
 } from "../shared/git";
 import { BranchPicker, selectionLabel } from "./BranchPicker";
 import { CherryPickDialog, CheckoutBranchDialog, CreateBranchDialog, DeleteBranchDialog } from "./BranchDialogs";
+import { AddRemoteDialog, RemoveRemoteDialog, RenameRemoteDialog, SetRemoteUrlDialog } from "./RemoteDialogs";
+import { RemotePanel } from "./RemotePanel";
 import { ContextMenu, type MenuEntry } from "./ContextMenu";
 import { CreateTagDialog, DeleteTagDialog, PushTagDialog } from "./TagDialogs";
 import { type GraphRow, layoutGraph } from "./layout";
@@ -517,6 +522,7 @@ export function GitGraphPanel({ theme, layout, workspaceId, tab }: PluginWorkspa
   const [limit, setLimit] = useState(DEFAULT_LIMIT);
   const [selected, setSelected] = useState<string | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [remotesOpen, setRemotesOpen] = useState(false);
   const rootRef = useRef<View>(null);
   const [menu, setMenu] = useState<{
     commit: Commit;
@@ -533,6 +539,10 @@ export function GitGraphPanel({ theme, layout, workspaceId, tab }: PluginWorkspa
     | { kind: "branch-checkout"; ref: string; name: string; remote: boolean }
     | { kind: "branch-delete"; name: string }
     | { kind: "cherry-pick"; commit: Commit; branch: string }
+    | { kind: "remote-add" }
+    | { kind: "remote-remove"; name: string }
+    | { kind: "remote-rename"; name: string }
+    | { kind: "remote-url"; remote: Remote }
     | null
   >(null);
   const listRef = useRef<FlatList<GraphRow>>(null);
@@ -543,6 +553,8 @@ export function GitGraphPanel({ theme, layout, workspaceId, tab }: PluginWorkspa
   const toast = useToast();
   const readLog = useRpc(gitLogRpc);
   const readBranches = useRpc(gitBranchesRpc);
+  const readRemotes = useRpc(gitRemotesRpc);
+  const fetchRemote = useRpc(fetchRemoteRpc);
   const settings = useSettings(branchSettings);
   // Show a change at once while it saves; drop it once the revision moves or the save fails.
   const [optimistic, setOptimistic] = useState<{ revision: string; selection: BranchSelection } | null>(
@@ -584,6 +596,27 @@ export function GitGraphPanel({ theme, layout, workspaceId, tab }: PluginWorkspa
     queryFn: () => readBranches({ directory: directory! }),
     enabled: Boolean(directory) && pickerOpen,
     refetchOnWindowFocus: true,
+  });
+
+  const remotesQuery = useQuery({
+    queryKey: ["git-graph-remotes", directory],
+    queryFn: () => readRemotes({ directory: directory! }),
+    enabled: Boolean(directory) && remotesOpen,
+    refetchOnWindowFocus: true,
+  });
+
+  const fetchMutation = useMutation({
+    mutationFn: (name: string) => fetchRemote({ directory: directory!, name }),
+    onSuccess(result, name) {
+      if (result.ok) toast.show(`${name} から fetch しました`, { variant: "success" });
+      else toast.show(`fetch に失敗しました: ${result.error}`, { variant: "error" });
+    },
+    onError: (err) => toast.show(`fetch に失敗しました: ${String(err)}`, { variant: "error" }),
+    onSettled() {
+      void queryClient.invalidateQueries({ queryKey: ["git-graph", directory] });
+      void queryClient.invalidateQueries({ queryKey: ["git-graph-branches", directory] });
+      void queryClient.invalidateQueries({ queryKey: ["git-graph-remotes", directory] });
+    },
   });
 
   const query = useQuery({
@@ -765,6 +798,7 @@ export function GitGraphPanel({ theme, layout, workspaceId, tab }: PluginWorkspa
       setDialog(null);
       void queryClient.invalidateQueries({ queryKey: ["git-graph", directory] });
       void queryClient.invalidateQueries({ queryKey: ["git-graph-branches", directory] });
+      void queryClient.invalidateQueries({ queryKey: ["git-graph-remotes", directory] });
     },
     [toast, queryClient, directory],
   );
@@ -789,10 +823,25 @@ export function GitGraphPanel({ theme, layout, workspaceId, tab }: PluginWorkspa
         return <DeleteBranchDialog {...common} name={current.name} />;
       case "cherry-pick":
         return <CherryPickDialog {...common} commit={current.commit} branch={current.branch} />;
+      case "remote-add":
+        return <AddRemoteDialog {...common} />;
+      case "remote-remove":
+        return <RemoveRemoteDialog {...common} name={current.name} />;
+      case "remote-rename":
+        return <RenameRemoteDialog {...common} name={current.name} />;
+      case "remote-url":
+        return <SetRemoteUrlDialog {...common} remote={current.remote} />;
     }
   };
 
-  const togglePicker = useCallback(() => setPickerOpen((open) => !open), []);
+  const togglePicker = useCallback(() => {
+    setPickerOpen((open) => !open);
+    setRemotesOpen(false);
+  }, []);
+  const toggleRemotes = useCallback(() => {
+    setRemotesOpen((open) => !open);
+    setPickerOpen(false);
+  }, []);
   const onSelect = useCallback(
     (hash: string) => setSelected((current) => (current === hash ? null : hash)),
     [],
@@ -883,6 +932,13 @@ export function GitGraphPanel({ theme, layout, workspaceId, tab }: PluginWorkspa
           onPress={() => (searchOpen ? closeSearch() : setSearchOpen(true))}
         />
         <ToolbarButton
+          label="リモートを管理"
+          icon="Cloud"
+          active={remotesOpen}
+          colors={colors}
+          onPress={toggleRemotes}
+        />
+        <ToolbarButton
           label={`${selectionLabel(selection)} ${pickerOpen ? "▴" : "▾"}`}
           active={pickerOpen}
           colors={colors}
@@ -921,6 +977,27 @@ export function GitGraphPanel({ theme, layout, workspaceId, tab }: PluginWorkspa
           colors={colors}
           compact={layout.compact}
           onChange={changeSelection}
+        />
+      ) : null}
+      {remotesOpen ? (
+        <RemotePanel
+          remotes={remotesQuery.data?.ok ? remotesQuery.data.remotes : null}
+          loading={remotesQuery.isFetching}
+          error={
+            remotesQuery.data && !remotesQuery.data.ok
+              ? remotesQuery.data.error
+              : remotesQuery.isError
+                ? String(remotesQuery.error)
+                : null
+          }
+          fetching={fetchMutation.isPending ? fetchMutation.variables : null}
+          colors={colors}
+          compact={layout.compact}
+          onAdd={() => setDialog({ kind: "remote-add" })}
+          onFetch={(name) => fetchMutation.mutate(name)}
+          onEditUrl={(remote) => setDialog({ kind: "remote-url", remote })}
+          onRename={(name) => setDialog({ kind: "remote-rename", name })}
+          onRemove={(name) => setDialog({ kind: "remote-remove", name })}
         />
       ) : null}
       {data && (data.fellBackToHead || data.missingRefs.length > 0) ? (
