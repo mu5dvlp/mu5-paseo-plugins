@@ -37,21 +37,31 @@
 
 ## パーサ（`client/shell.ts`）の規則
 
-- 区切りは最上位の `&&` `||` `;` `|` `|&` `&` と引用符の外の改行だけ。単一・二重引用符（`\` エスケープ込み）、`\x`、`$( )`（入れ子）、バッククォート、`${ }`、`( )`、`{ ...; }`、`$'...'` の中では分割しない。`2>&1` `&>file` `>&2` の `&` は区切りではなくリダイレクト。`;;` はクラッシュしないが特別扱いしない。
-- ヒアドキュメント（`<<EOF` `<<-EOF` `<<'EOF'` `<<"EOF"`）は、本体を終端行まで元の行のセグメントに `heredoc` トークンとして付け、分割も走査もしない。
+- 区切りは最上位の `&&` `||` `;` `|` `|&` `&` と引用符の外の改行だけ。単一・二重引用符（`\` エスケープ込み）、`\x`、`$( )`（入れ子）、バッククォート、`${ }`、`$'...'`、`<( )` / `>( )` の中では分割しない。`2>&1` `&>file` `>&2` の `&` は区切りではなくリダイレクト。`;;` はクラッシュしないが特別扱いしない。
+- **グループ・サブシェル・関数本体は行に展開する**。コマンド位置の `{` `}` `(` `)` は `keyword` トークンで、中のコマンドは通常の行（セグメント）になる。`Segment.depth` は最上位が 0、グループ・サブシェル・関数本体の中は +1 ずつ。開く側の行はその行で終わり、閉じる側（`}` `)`）は 1 段戻した行で、その後ろのリダイレクト（`{ a; } > out.txt`）も閉じる行に付く。`((` 算術コマンド・`()` は通常の語。閉じ忘れても例外にならず、文字も失わない。
+- **関数定義**: コマンド位置の `NAME()` / `NAME ()` / `NAME ( )` / `function NAME` / `function NAME()` の見出しを `funcdef` トークン（コマンドではなく、チップも出さない。`function` は `keyword`）にする。後ろの `{` / `(` が本体の始まり。同じ入力で定義した関数の呼び出しは通常のコマンドで、**リスクは本体の行のリスクの最大値**（呼び出すと本体が動くため）。入れ子の関数定義も順に解決する。定義だけでも本体の行は全体リスクに入る（保守的）。
+- ヒアドキュメント（`<<EOF` `<<-EOF` `<<'EOF'` `<<"EOF"` `<<\EOF`）は、本体を終端行まで元の行のセグメントに `heredoc` トークンとして付け、分割しない。**引用符なしの区切り**のときは本体で `$( )` とバッククォートが展開されるので走査して `parts` とリスクに反映する。引用符付きのときは本文そのもので走査しない。
 - `\` + 改行は区切りではない（単独の `\` トークンとして残す）。
-- 各セグメントは直前の区切り（`separator`）とトークン列（`command` / `env` / `string` / `redirect` / `comment` / `heredoc` / `keyword` / `arg`）を持つ。
-- シェルの予約語（`if then elif else fi for while until do done case esac in select function ! { }` と `time`）は `keyword` トークン（UI では控えめな色）。`if then elif else while until do ! { time` の後ろの語は新しい命令の先頭として、環境変数・ラッパー・リスクの通常の処理を受ける（`then rm x` は `rm` のリスク）。`for NAME in ...` / `case WORD in` は自前のコマンドを持たない。`fi done esac }` だけのセグメントはキーワードのみで、要約チップを持たず、全体リスクを上げも下げもしない。`case` の `pattern)` は最善努力（クラッシュと文字落ちが無いことだけ保証）。`{ ...; }` は 1 セグメントのまま、先頭のコマンドをコマンド名とし、残りは `nested` で評価する。
-- 環境変数の代入だけのセグメント（`T=$(mktemp -d)`）はコマンド名を持たず、チップも出さない。中の `$( )` は `nested` に入りリスクに反映される。
-- `sh|bash|zsh|dash -c <文字列>`（`-lc` など他のフラグ付きも）と `eval <文字列>` は、外側の引用符を外した中身を `$( )` と同様に再帰的にパースして `nested` に足し、リスクは `caution` 以上。中に `curl` / `wget` があれば `danger`（`eval "$(curl ...)"` は取得したものをそのまま実行するため）。トークンの文字列は元のまま。
-- `python python3 node ruby perl deno bun osascript` の `-c` / `-e` / `--eval` / `-p`（と stdin のヒアドキュメント）は任意のコードを実行するが読めないので `caution`。`node script.js` などは `neutral`のまま。
+- 各セグメントは直前の区切り（`separator`）、`depth`、`pipeStage`、トークン列（`command` / `keyword` / `funcdef` / `env` / `string` / `redirect` / `comment` / `heredoc` / `arg`）を持つ。
+- シェルの予約語（`if then elif else fi for while until do done case esac in select function ! { } ( )` と `time`）は `keyword`。`if then elif else while until do ! { ( time` の後ろの語は新しい命令の先頭として、環境変数・ラッパー・リスクの通常の処理を受ける（`then rm x` は `rm` のリスク）。`for NAME in ...` / `case WORD in` は自前のコマンドを持たない。`fi done esac } )` だけの行はキーワードのみで、チップを持たず、全体リスクを上げも下げもしない。`case` の `pattern)` は最善努力（クラッシュと文字落ちが無いことだけ保証）。
+- 環境変数の代入だけの行（`T=$(mktemp -d)`）はコマンド名を持たず、自分のチップも出さない。コマンド位置が `$(...)` そのもの（`$(cmd) args`）のときも、実行されるものが読めないので `arg` 扱いで `neutral`。
+- **インライン表示（`Token.parts`）**: `$( )`（入れ子可。二重引用符の中や `${x:-$(...)}` の中も）、バッククォート、`<( )` / `>( )` を含む `arg` / `string` / `env` / `redirect` トークンと、展開されるヒアドキュメント本体は、`parts: Part[]` を持つ。`Part` は `{ kind: TokenKind | "separator" | "punct", text, risk? }`。中身は通常のパーサで読み、コマンド名は `command` の Part（**そのコマンド自身の**リスク付き）、`|` `&&` `;` は `separator`、`$(` `)` `` ` `` `<(` は `punct`、それ以外は親トークンの種類。`$(( ))`（算術展開）は置換ではなくそのまま。
+- `sh|bash|zsh|dash -c <文字列>`（`-lc` など他のフラグ付きも）と、引数が 1 つの `eval <文字列>` は、外側の引用符を `punct` にして中身を同様に `parts` にする。リスクは `caution` 以上で、中に `curl` / `wget` があれば `danger`（`eval "$(curl ...)"` は取得したものをそのまま実行するため）。引数が複数の `eval` は、連結してリスクだけ見て、各引数は通常のトークンとして置換を調べる。
+- `python python3 node ruby perl deno bun osascript` の `-c` / `-e` / `--eval` / `-p`（と stdin のヒアドキュメント）は任意のコードを実行するが読めないので `caution`。`node script.js` などは `neutral` のまま。
 - ラッパー（`sudo env time nohup nice command exec builtin timeout xargs doas`）は、ラッパーと、その後ろのオプション・環境変数・数値/時間を飛ばした最初の語を両方 `command` にする。値を取るオプションは `WRAPPERS` の表に書く。
-- リスクは `danger` / `caution` / `neutral` / `readonly`。不明は `neutral`（安全とは扱わない）。ファイルへの出力リダイレクトがあれば最低でも `caution`。`curl|wget` を含むパイプラインの後段が `sh|bash|zsh` なら `danger`。`$( )` とバッククォート、`( )`、`{ }` の中は再帰的にパースし、最大リスクをセグメントに反映する（`echo $(rm x)` は `danger`）。内部のコマンド名は `Segment.nested` に入る。
+- **色の意味**: `command` のトークン / Part は**そのコマンド自身のリスク**の色。入れ子のリスクは引き継がない（`echo "$(rm -rf x)"` の `echo` は readonly、中の `rm` は danger）。`Segment.risk` は max(自分, 入れ子)、`ParsedCommand.risk` は全体の最大値で、カードを出すかどうかの判定に使う。
+- **要約チップ（`ParsedCommand.commands`）**: ソース順に、置換・グループ・関数本体・`-c` の文字列の中のコマンドも含めて 1 つずつ。`{ name, risk, nested }`。`nested` は置換や `-c` の文字列の中のもの（UI は破線の枠）。ラッパーは 1 チップ（`sudo rm`）。キーワードだけの行・`funcdef`・代入だけの行は自分のチップを持たない。
+- リスクは `danger` / `caution` / `neutral` / `readonly`。不明は `neutral`（安全とは扱わない）。ファイルへの出力リダイレクトがあれば最低でも `caution`。`curl|wget` を含むパイプラインの後段が `sh|bash|zsh` なら `danger`。シェル自身にしか効かない組み込み（`export local declare typeset readonly unset set shift break continue return exit : wait sleep true false read`）は `readonly`。
 - 例外は投げない。想定外の入力は 1 セグメントにまとめて返す。引用符が閉じていなければ残りを 1 つの語として扱う。
 
 ### 文字を失わない不変条件
 
-セグメントの `separator` と全トークンの `text`、`trailingSeparator` を連結すると、元の文字列の空白以外の文字がすべて残る（カードがコマンドの一部を隠してはいけない）。トークンは常に元の文字列のスライスにして守る。ヒアドキュメント本体は元の行の後ろに付くので、順序ではなく文字の多重集合で比較する。`scripts/shell.test.ts` の最後のテストが全入力で検証する。
+不変条件は 2 つあり、どちらも `scripts/shell.test.ts` の最後のテストが全入力で検証する。
+
+1. セグメントの `separator` と全トークンの `text`、`trailingSeparator` を連結すると、元の文字列の空白以外の文字がすべて残る（カードがコマンドの一部を隠してはいけない）。トークンは常に元の文字列のスライスにして守る。ヒアドキュメント本体は元の行の後ろに付くので、順序ではなく文字の多重集合で比較する。
+2. `parts` があるトークンでは、`parts.map(p => p.text).join("")` がトークンの `text` に**空白も含めて完全に一致**する。`Token.start` / `end` の位置の元の文字列とも一致する。
+
+データモデル: `Segment { separator, pipeStage, depth, tokens, commandTokens, commandName, nested, ownRisk, risk }`、`Token { kind, text, start, end, risk?, parts?, innerCommands? }`、`ParsedCommand { segments, trailingSeparator, risk, commands, atoms }`。`atoms`（区切りとトークンのソース順の列）と `innerCommands` は入れ子を Part 化するための内部用。
 
 ### リスク表を直すとき
 
@@ -59,7 +69,7 @@
 
 ## UI（`client/PermissionPreview.tsx`）
 
-React Native の `View` / `Text` のみ。色は `theme.colors` の意味色: danger = `statusDanger`、caution = `statusWarning`、readonly = `statusSuccess`、不明 = `foreground`。文字列は `accent`、リダイレクトは斜体＋下線、環境変数・コメント・区切り・cwd は `foregroundMuted`。枠は `border` / `surface1`。フォントは `theme.fontSize.sm` / `code`（無ければ 12）、等幅は `Platform.select({ ios: "Menlo", default: "monospace" })`（docker-dashboard と同じ）。余白は `layout.compact`。ヒアドキュメントだけ 12 行で省略し、その旨を UI に出す（`HEREDOC_MAX_LINES`）。
+React Native の `View` / `Text` のみ。色は `theme.colors` の意味色: danger = `statusDanger`、caution = `statusWarning`、readonly = `statusSuccess`、不明 = `foreground`。文字列は `accent`、リダイレクトは斜体＋下線、環境変数・コメント・区切り・cwd は `foregroundMuted`。枠は `border` / `surface1`。フォントは `theme.fontSize.sm` / `code`（無ければ 12）、等幅は `Platform.select({ ios: "Menlo", default: "monospace" })`（docker-dashboard と同じ）。余白は `layout.compact`。行は `depth` ×14 と `pipeStage` ×12 の字下げ。`parts` があるトークンは Part ごとに、`command` は太字＋自分のリスクの色、`separator` / `punct` / `keyword` / `funcdef` は控えめに描く。要約チップの `nested` は破線の枠（`borderStyle: "dashed"`）。「内部で実行」の行は廃止した（入れ子のコマンドは行の中で直接色が付き、チップにも出る）。ヒアドキュメントだけ 12 行で省略し、その旨を UI に出す（`HEREDOC_MAX_LINES`）。
 
 ## 変更時の注意
 

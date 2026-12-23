@@ -5,11 +5,38 @@
 // 連結すると、元の文字列の空白以外の文字が 1 つも欠けない（カードは何も隠さない）。
 
 export type Risk = "danger" | "caution" | "neutral" | "readonly";
-export type TokenKind = "command" | "keyword" | "env" | "string" | "redirect" | "comment" | "heredoc" | "arg";
+export type TokenKind =
+  | "command"
+  | "keyword"
+  | "funcdef"
+  | "env"
+  | "string"
+  | "redirect"
+  | "comment"
+  | "heredoc"
+  | "arg";
+export type PartKind = TokenKind | "separator" | "punct";
+
+/** トークンの一部（`$( )` の中など）。連結するとトークンの text に空白込みで一致する。 */
+export interface Part {
+  kind: PartKind;
+  text: string;
+  /** command のときのそのコマンド自身のリスク */
+  risk?: Risk;
+}
 
 export interface Token {
   kind: TokenKind;
   text: string;
+  /** 元の文字列での位置 */
+  start: number;
+  end: number;
+  /** command のとき、そのコマンド自身のリスク（入れ子は含まない） */
+  risk?: Risk;
+  /** `$( )` / バッククォート / `<( )` / `-c` の文字列を含むとき、中身を分けた Part 列 */
+  parts?: Part[];
+  /** parts の中にあるコマンド（要約チップ用。内部用） */
+  innerCommands?: Chip[];
 }
 
 export interface NestedCommand {
@@ -17,15 +44,35 @@ export interface NestedCommand {
   risk: Risk;
 }
 
+export interface Chip {
+  name: string;
+  risk: Risk;
+  /** `$( )` や `-c` の文字列の中から見つかったもの */
+  nested: boolean;
+}
+
+export interface Atom {
+  start: number;
+  end: number;
+  kind: PartKind;
+  text: string;
+  risk?: Risk;
+  parts?: Part[];
+}
+
 export interface Segment {
   /** この行の直前の区切り（`&&` `||` `;` `|` `|&` `&` `\n`）。先頭は空文字。 */
   separator: string;
   /** パイプラインの何段目か。0 = 先頭（または単独）。 */
   pipeStage: number;
+  /** `{ }` / `( )` / 関数本体の中なら 1 以上（入れ子ごとに +1） */
+  depth: number;
   tokens: Token[];
+  /** コマンド語（ラッパー込み）の tokens 上の位置 */
+  commandTokens: number[];
   /** コマンド名（ラッパーがあれば `sudo rm` のように連結）。無ければ null。 */
   commandName: string | null;
-  /** `$( )` / バッククォート / `( )` / `{ }` の中にあるコマンド */
+  /** `$( )` / バッククォート / `-c` の文字列の中にあるコマンド */
   nested: NestedCommand[];
   /** このセグメント自身のリスク（入れ子を含まない） */
   ownRisk: Risk;
@@ -38,8 +85,10 @@ export interface ParsedCommand {
   /** 最後のコマンドの後ろに残った区切り（例: 末尾の `&`）。 */
   trailingSeparator: string;
   risk: Risk;
-  /** 実行順のコマンド名とリスク（要約チップ用） */
-  commands: { name: string; risk: Risk }[];
+  /** ソース順のコマンド名とリスク（要約チップ用）。置換や `-c` の中のものも含む。 */
+  commands: Chip[];
+  /** 区切りとトークンをソース順に並べたもの（入れ子の Part 化に使う。内部用） */
+  atoms: Atom[];
 }
 
 // ---------------------------------------------------------------------------
@@ -63,6 +112,9 @@ export const READONLY_COMMANDS: readonly string[] = [
   "cat", "ls", "echo", "printf", "pwd", "head", "tail", "wc", "grep", "rg", "which", "type",
   "file", "stat", "du", "df", "date", "whoami", "sort", "uniq", "cut", "tr", "jq", "diff",
   "tree", "test", "[", "[[", "read", "true", "false", "cd",
+  // シェル自身にしか効かない組み込み
+  "export", "local", "declare", "typeset", "readonly", "unset", "set", "shift", "break", "continue",
+  "return", "exit", ":", "wait", "sleep",
 ];
 /** 後ろに実行するコマンドを取るラッパー。値を取るオプションも書く。 */
 export const WRAPPERS: Readonly<Record<string, readonly string[]>> = {
@@ -238,10 +290,155 @@ function classify(name: string, args: string[], hasHeredoc = false): Risk {
 }
 
 // ---------------------------------------------------------------------------
+// 部分文字列の走査（引用符・エスケープを考慮して読み飛ばす）
+// ---------------------------------------------------------------------------
+
+function skipSingleQ(t: string, i: number): number {
+  const j = t.indexOf("'", i + 1);
+  return j < 0 ? t.length : j + 1;
+}
+/** i は `$'` の `'` */
+function skipAnsiCQ(t: string, i: number): number {
+  let j = i + 1;
+  while (j < t.length) {
+    if (t[j] === "\\") j += 2;
+    else if (t[j] === "'") return j + 1;
+    else j++;
+  }
+  return t.length;
+}
+function matchBacktick(t: string, i: number): number {
+  let j = i + 1;
+  while (j < t.length) {
+    if (t[j] === "\\") j += 2;
+    else if (t[j] === "`") return j;
+    else j++;
+  }
+  return -1;
+}
+function skipBacktickQ(t: string, i: number): number {
+  const m = matchBacktick(t, i);
+  return m < 0 ? t.length : m + 1;
+}
+function skipBraceQ(t: string, i: number): number {
+  let d = 0;
+  let j = i;
+  while (j < t.length) {
+    const c = t[j];
+    if (c === "\\") j += 2;
+    else if (c === "'") j = skipSingleQ(t, j);
+    else if (c === '"') j = skipDoubleQ(t, j);
+    else if (c === "{") {
+      d++;
+      j++;
+    } else if (c === "}") {
+      d--;
+      j++;
+      if (d === 0) return j;
+    } else j++;
+  }
+  return t.length;
+}
+/** `(` の位置 i に対応する `)` の位置。閉じていなければ -1。 */
+function matchParen(t: string, i: number): number {
+  let d = 0;
+  let j = i;
+  while (j < t.length) {
+    const c = t[j];
+    if (c === "\\") j += 2;
+    else if (c === "'") j = skipSingleQ(t, j);
+    else if (c === '"') j = skipDoubleQ(t, j);
+    else if (c === "`") j = skipBacktickQ(t, j);
+    else if (c === "(") {
+      d++;
+      j++;
+    } else if (c === ")") {
+      d--;
+      if (d === 0) return j;
+      j++;
+    } else j++;
+  }
+  return -1;
+}
+function skipParenQ(t: string, i: number): number {
+  const m = matchParen(t, i);
+  return m < 0 ? t.length : m + 1;
+}
+function skipDollarQ(t: string, i: number): number {
+  const nx = t[i + 1];
+  if (nx === "(") return skipParenQ(t, i + 1);
+  if (nx === "{") return skipBraceQ(t, i + 1);
+  if (nx === "'") return skipAnsiCQ(t, i + 1);
+  return i + 1;
+}
+function skipDoubleQ(t: string, i: number): number {
+  let j = i + 1;
+  while (j < t.length) {
+    const c = t[j];
+    if (c === "\\") j += 2;
+    else if (c === '"') return j + 1;
+    else if (c === "$") j = skipDollarQ(t, j);
+    else if (c === "`") j = skipBacktickQ(t, j);
+    else j++;
+  }
+  return t.length;
+}
+
+interface Sub {
+  start: number;
+  end: number;
+  innerStart: number;
+  innerEnd: number;
+}
+
+/**
+ * 語の中のコマンド置換 `$( )`、バッククォート、プロセス置換 `<( )` `>( )` を探す。
+ * `$(( ))`（算術展開）と単一引用符の中は対象外。`${x:-$(...)}` や二重引用符の中は対象。
+ */
+function findSubstitutions(t: string): Sub[] {
+  const out: Sub[] = [];
+  const n = t.length;
+  let inDouble = false;
+  let i = 0;
+  while (i < n) {
+    const c = t[i];
+    if (c === "\\") {
+      i += 2;
+    } else if (!inDouble && c === "'") {
+      i = skipSingleQ(t, i);
+    } else if (c === '"') {
+      inDouble = !inDouble;
+      i++;
+    } else if (!inDouble && c === "$" && t[i + 1] === "'") {
+      i = skipAnsiCQ(t, i + 1);
+    } else if (c === "$" && t[i + 1] === "(") {
+      if (t[i + 2] === "(") {
+        i = skipParenQ(t, i + 1); // 算術展開
+      } else {
+        const m = matchParen(t, i + 1);
+        const end = m < 0 ? n : m + 1;
+        out.push({ start: i, end, innerStart: i + 2, innerEnd: m < 0 ? n : m });
+        i = end;
+      }
+    } else if (c === "`") {
+      const m = matchBacktick(t, i);
+      const end = m < 0 ? n : m + 1;
+      out.push({ start: i, end, innerStart: i + 1, innerEnd: m < 0 ? n : m });
+      i = end;
+    } else if (!inDouble && (c === "<" || c === ">") && t[i + 1] === "(") {
+      const m = matchParen(t, i + 1);
+      const end = m < 0 ? n : m + 1;
+      out.push({ start: i, end, innerStart: i + 2, innerEnd: m < 0 ? n : m });
+      i = end;
+    } else i++;
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
 // 字句解析
 // ---------------------------------------------------------------------------
 
-type Span = [number, number];
 type WordKind = "word" | "redirect" | "comment" | "heredoc" | "cont";
 
 interface Word {
@@ -249,26 +446,32 @@ interface Word {
   end: number;
   kind: WordKind;
   redirect?: { op: string; target: string };
+  /** 引用符なしのヒアドキュメント（本体で `$( )` が展開される） */
+  expand?: boolean;
 }
 
 interface SegBuild {
   separator: string;
   words: Word[];
-  nestedSpans: Span[];
+  depth: number;
 }
 
 interface PendingHeredoc {
   terminator: string;
   stripTabs: boolean;
+  quoted: boolean;
   seg: SegBuild;
 }
 
 const MAX_DEPTH = 6;
 const ENV_RE = /^[A-Za-z_][A-Za-z0-9_]*\+?=/;
 const NUMBER_RE = /^\d+(\.\d+)?[smhd]?$/;
+const NAME_RE = /^[A-Za-z_][A-Za-z0-9_:.-]*$/;
+const FUNCDEF_RE = /^[A-Za-z_][A-Za-z0-9_:.-]*\s*\(\s*\)$/;
+const PARENS_RE = /^\(\s*\)$/;
 
 function emptyParsed(): ParsedCommand {
-  return { segments: [], trailingSeparator: "", risk: "neutral", commands: [] };
+  return { segments: [], trailingSeparator: "", risk: "neutral", commands: [], atoms: [] };
 }
 
 export function parseShellCommand(command: string): ParsedCommand {
@@ -282,7 +485,9 @@ export function parseShellCommand(command: string): ParsedCommand {
         {
           separator: "",
           pipeStage: 0,
-          tokens: [{ kind: "arg", text }],
+          depth: 0,
+          tokens: [{ kind: "arg", text, start: 0, end: command.length }],
+          commandTokens: [],
           commandName: null,
           nested: [],
           ownRisk: "neutral",
@@ -291,7 +496,8 @@ export function parseShellCommand(command: string): ParsedCommand {
       ],
       trailingSeparator: "",
       risk: "neutral",
-      commands: [{ name: text.split(/\s+/)[0], risk: "neutral" }],
+      commands: [],
+      atoms: [],
     };
   }
 }
@@ -300,97 +506,17 @@ function parseInternal(src: string, depth: number): ParsedCommand {
   const n = src.length;
   if (depth > MAX_DEPTH || !src.trim()) return emptyParsed();
 
-  let sink: Span[] = [];
-
-  const skipSingle = (i: number): number => {
-    const j = src.indexOf("'", i + 1);
-    return j < 0 ? n : j + 1;
-  };
-  const skipAnsiC = (i: number): number => {
-    // i は `$'` の `'`
-    let j = i + 1;
-    while (j < n) {
-      if (src[j] === "\\") j += 2;
-      else if (src[j] === "'") return j + 1;
-      else j++;
-    }
-    return n;
-  };
-  const skipBacktick = (i: number, record: boolean): number => {
-    let j = i + 1;
-    while (j < n) {
-      if (src[j] === "\\") j += 2;
-      else if (src[j] === "`") {
-        if (record) sink.push([i + 1, j]);
-        return j + 1;
-      } else j++;
-    }
-    if (record) sink.push([i + 1, n]);
-    return n;
-  };
-  const skipBrace = (i: number): number => {
-    let d = 0;
-    let j = i;
-    while (j < n) {
-      const c = src[j];
-      if (c === "\\") j += 2;
-      else if (c === "'") j = skipSingle(j);
-      else if (c === '"') j = skipDouble(j, false);
-      else if (c === "{") {
-        d++;
-        j++;
-      } else if (c === "}") {
-        d--;
-        j++;
-        if (d === 0) return j;
-      } else j++;
-    }
-    return n;
-  };
-  const skipParen = (i: number, record: boolean): number => {
-    let d = 0;
-    let j = i;
-    while (j < n) {
-      const c = src[j];
-      if (c === "\\") j += 2;
-      else if (c === "'") j = skipSingle(j);
-      else if (c === '"') j = skipDouble(j, false);
-      else if (c === "`") j = skipBacktick(j, false);
-      else if (c === "(") {
-        d++;
-        j++;
-      } else if (c === ")") {
-        d--;
-        if (d === 0) {
-          if (record) sink.push([i + 1, j]);
-          return j + 1;
-        }
-        j++;
-      } else j++;
-    }
-    if (record) sink.push([i + 1, n]);
-    return n;
-  };
-  const skipDollar = (i: number, record: boolean): number => {
-    // src[i] === "$"
-    const nx = src[i + 1];
-    if (nx === "(") return skipParen(i + 1, record && src[i + 2] !== "(");
-    if (nx === "{") return skipBrace(i + 1);
-    if (nx === "'") return skipAnsiC(i + 1);
-    return i + 1;
-  };
-  function skipDouble(i: number, record: boolean): number {
-    let j = i + 1;
-    while (j < n) {
-      const c = src[j];
-      if (c === "\\") j += 2;
-      else if (c === '"') return j + 1;
-      else if (c === "$") j = skipDollar(j, record);
-      else if (c === "`") j = skipBacktick(j, record);
-      else j++;
-    }
-    return n;
-  }
+  const segs: SegBuild[] = [];
+  const sepAtoms: Atom[] = [];
+  const stack: ("brace" | "paren")[] = [];
+  let cur: SegBuild | null = null;
+  let pendingSep = "";
+  let atCmdPos = true;
+  let scanPos = 0;
+  let level = 0;
+  let funcNameNext = false;
+  const pendingHeredocs: PendingHeredoc[] = [];
+  const parenTop = (): boolean => stack.length > 0 && stack[stack.length - 1] === "paren";
 
   const isBreak = (c: string): boolean =>
     c === " " || c === "\t" || c === "\n" || c === "\r" || c === ";" || c === "|" || c === "&" || c === "<" || c === ">";
@@ -401,36 +527,32 @@ function parseInternal(src: string, depth: number): ParsedCommand {
     while (j < n) {
       const c = src[j];
       if ((c === "<" || c === ">") && src[j + 1] === "(") {
-        j = skipParen(j + 1, true);
+        j = skipParenQ(src, j + 1);
         continue;
       }
       if (isBreak(c)) break;
+      if (c === ")" && parenTop()) break;
       if (c === "\\") j += 2;
-      else if (c === "'") j = skipSingle(j);
-      else if (c === '"') j = skipDouble(j, true);
-      else if (c === "`") j = skipBacktick(j, true);
-      else if (c === "$") j = skipDollar(j, true);
-      else if (c === "(") j = skipParen(j, true);
+      else if (c === "'") j = skipSingleQ(src, j);
+      else if (c === '"') j = skipDoubleQ(src, j);
+      else if (c === "`") j = skipBacktickQ(src, j);
+      else if (c === "$") j = skipDollarQ(src, j);
+      else if (c === "(") j = skipParenQ(src, j);
       else j++;
     }
     return Math.min(j, n);
   };
 
-  const segs: SegBuild[] = [];
-  let cur: SegBuild | null = null;
-  let pendingSep = "";
-  let atCmdPos = true;
-  let scanPos = 0;
-  let groupDepth = 0;
-  let groupStart = 0;
-  const pendingHeredocs: PendingHeredoc[] = [];
-
   const ensureCur = (): SegBuild => {
     if (!cur) {
-      cur = { separator: pendingSep, words: [], nestedSpans: [] };
+      cur = { separator: pendingSep, words: [], depth: level };
       pendingSep = "";
     }
     return cur;
+  };
+  const closeRow = (): void => {
+    if (cur && (cur as SegBuild).words.length > 0) segs.push(cur);
+    cur = null;
   };
   const mergeSep = (pending: string, op: string): string => {
     if (!pending) return op;
@@ -439,26 +561,34 @@ function parseInternal(src: string, depth: number): ParsedCommand {
     return pending + op;
   };
   const pushWord = (w: Word): void => {
-    const seg = ensureCur();
-    seg.words.push(w);
-    for (const s of sink) seg.nestedSpans.push(s);
-    sink = [];
+    ensureCur().words.push(w);
   };
   const separator = (op: string, start: number, end: number): void => {
-    if (groupDepth > 0) {
-      // グループの中では分割せず、区切りも通常の語として残す
-      if (op !== "\n") pushWord({ start, end, kind: "word" });
-      atCmdPos = true;
-      return;
-    }
-    if (cur && cur.words.length > 0) {
-      segs.push(cur);
-      cur = null;
+    if (op !== "\n") sepAtoms.push({ start, end, kind: "separator", text: op });
+    if (cur && (cur as SegBuild).words.length > 0) {
+      closeRow();
       pendingSep = op;
     } else {
       pendingSep = mergeSep(pendingSep, op);
     }
     atCmdPos = true;
+  };
+  /** `{` / `(`: この行で区切り、中のコマンドは 1 段深い行にする */
+  const openGroup = (kind: "brace" | "paren", start: number, end: number): void => {
+    pushWord({ start, end, kind: "word" });
+    closeRow();
+    pendingSep = "";
+    stack.push(kind);
+    level++;
+    atCmdPos = true;
+  };
+  /** `}` / `)`: 1 段戻した行に置く。後ろのリダイレクトもこの行に付く */
+  const closeGroup = (start: number, end: number): void => {
+    closeRow();
+    stack.pop();
+    level = Math.max(0, level - 1);
+    pushWord({ start, end, kind: "word" });
+    atCmdPos = false;
   };
 
   const readRedirect = (start: number): void => {
@@ -473,9 +603,9 @@ function parseInternal(src: string, depth: number): ParsedCommand {
       op = nx === ">" ? ">>" : nx === "|" ? ">|" : nx === "&" ? ">&" : ">";
     } else {
       const two = src.slice(i, i + 3);
-      op = two === "<<<" ? "<<<" : two === "<<-" ? "<<-" : src[i + 1] === "<" ? "<<" : src[i + 1] === "&" ? "<&" : src[i + 1] === ">" ? "<>" : "<";
+      op =
+        two === "<<<" ? "<<<" : two === "<<-" ? "<<-" : src[i + 1] === "<" ? "<<" : src[i + 1] === "&" ? "<&" : src[i + 1] === ">" ? "<>" : "<";
     }
- 
     i += op.length;
     const opEnd = i;
     while (i < n && (src[i] === " " || src[i] === "\t")) i++;
@@ -483,11 +613,15 @@ function parseInternal(src: string, depth: number): ParsedCommand {
     const tEnd = readWord(i);
     const target = src.slice(tStart, tEnd);
     const endPos = tEnd > tStart ? tEnd : opEnd;
-    const w: Word = { start, end: endPos, kind: "redirect", redirect: { op, target } };
-    pushWord(w);
+    pushWord({ start, end: endPos, kind: "redirect", redirect: { op, target } });
     atCmdPos = false;
     if ((op === "<<" || op === "<<-") && tEnd > tStart) {
-      pendingHeredocs.push({ terminator: unquote(target), stripTabs: op === "<<-", seg: ensureCur() });
+      pendingHeredocs.push({
+        terminator: unquote(target),
+        stripTabs: op === "<<-",
+        quoted: /['"\\]/.test(target),
+        seg: ensureCur(),
+      });
     }
     scanPos = endPos;
   };
@@ -500,7 +634,7 @@ function parseInternal(src: string, depth: number): ParsedCommand {
       let next = n;
       let lineStart = pos;
       let found = false;
-      while (lineStart <= n && lineStart < n) {
+      while (lineStart < n) {
         let lineEnd = src.indexOf("\n", lineStart);
         if (lineEnd < 0) lineEnd = n;
         let line = src.slice(lineStart, lineEnd);
@@ -518,7 +652,7 @@ function parseInternal(src: string, depth: number): ParsedCommand {
         end = n;
         next = n;
       }
-      if (end > bodyStart) h.seg.words.push({ start: bodyStart, end, kind: "heredoc" });
+      if (end > bodyStart) h.seg.words.push({ start: bodyStart, end, kind: "heredoc", expand: !h.quoted });
       pos = next;
       // 次のヒアドキュメントの本体は、この終端行の次の行から
       if (pos < n && h !== pendingHeredocs[pendingHeredocs.length - 1]) pos += 1;
@@ -602,23 +736,46 @@ function parseInternal(src: string, depth: number): ParsedCommand {
       i = Math.max(scanPos, i + 1);
       continue;
     }
+    // サブシェル `( ... )`（`((` 算術コマンドと `()` は通常の語として読む）
+    if (c === "(" && atCmdPos && src[i + 1] !== "(" && !/^\(\s*\)/.test(src.slice(i, i + 64))) {
+      openGroup("paren", i, i + 1);
+      i++;
+      continue;
+    }
+    if (c === ")" && parenTop()) {
+      closeGroup(i, i + 1);
+      i++;
+      continue;
+    }
     // 通常の語
     let e = readWord(i);
     if (e <= i) e = i + 1;
     const text = src.slice(i, e);
-    if (text === "{" && atCmdPos) {
-      if (groupDepth === 0) groupStart = e;
-      groupDepth++;
-    } else if (text === "}" && groupDepth > 0) {
-      groupDepth--;
-      if (groupDepth === 0) sink.push([groupStart, i]);
+    const wasCmd = atCmdPos;
+    const prev = cur && (cur as SegBuild).words.length > 0 ? (cur as SegBuild).words : null;
+    const prevText = prev ? src.slice(prev[prev.length - 1].start, prev[prev.length - 1].end) : "";
+    if (text === "{" && wasCmd) {
+      openGroup("brace", i, e);
+      i = e;
+      continue;
+    }
+    if (text === "}" && wasCmd && stack.length > 0 && stack[stack.length - 1] === "brace") {
+      closeGroup(i, e);
+      i = e;
+      continue;
     }
     pushWord({ start: i, end: e, kind: "word" });
     atCmdPos = false;
+    // 関数定義の見出しの後ろは、本体の `{` / `(` が命令の先頭になる
+    if (wasCmd && text === "function") funcNameNext = true;
+    else if (funcNameNext) {
+      funcNameNext = false;
+      atCmdPos = true;
+    } else if (wasCmd && FUNCDEF_RE.test(text)) atCmdPos = true;
+    else if (PARENS_RE.test(text) && NAME_RE.test(prevText) && prev && prev.length <= 2) atCmdPos = true;
     i = e;
   }
-  if (groupDepth > 0 && cur) (cur as SegBuild).nestedSpans.push([groupStart, n]);
-  if (cur && (cur as SegBuild).words.length > 0) segs.push(cur);
+  closeRow();
   const trailingSeparator = pendingSep === "\n" ? "" : pendingSep;
 
   // ---- 意味付け ----
@@ -639,13 +796,37 @@ function parseInternal(src: string, depth: number): ParsedCommand {
     const last = lastName(s);
     if (!last || !SHELLS.includes(last)) continue;
     for (let m = k - 1; m >= 0; m--) {
-      const names = nameChain(segments[m]);
-      if (names.some((nm) => DOWNLOADERS.includes(nm))) {
-        s.ownRisk = "danger";
-        s.risk = "danger";
+      if (nameChain(segments[m]).some((nm) => DOWNLOADERS.includes(nm))) {
+        bumpOwnRisk(s, "danger");
         break;
       }
       if (segments[m].pipeStage === 0) break;
+    }
+  }
+
+  // 同じ入力で定義した関数の呼び出しは、本体のリスクの最大値を持つ
+  const fnRisk = new Map<string, Risk>();
+  for (let k = 0; k < segments.length; k++) {
+    const seg = segments[k];
+    const fd = seg.tokens.find((t) => t.kind === "funcdef");
+    if (fd) {
+      const name = fd.text.match(/^[A-Za-z_][A-Za-z0-9_:.-]*/)?.[0];
+      if (name) {
+        let r: Risk = "readonly";
+        for (let m = k + 1; m < segments.length && segments[m].depth > seg.depth; m++) r = maxRisk(r, segments[m].risk);
+        fnRisk.set(name, r);
+      }
+      continue;
+    }
+    const last = lastName(seg);
+    if (last && fnRisk.has(last)) {
+      // 関数名は未知のコマンドではない。呼び出しのリスクは本体のリスクそのもの
+      const body = fnRisk.get(last) as Risk;
+      const hadNested = RANK[seg.risk] > RANK[seg.ownRisk];
+      const own = RANK[seg.ownRisk] >= RANK.caution ? maxRisk(seg.ownRisk, body) : body;
+      seg.risk = hadNested ? maxRisk(own, seg.risk) : own;
+      seg.ownRisk = own;
+      for (const idx of seg.commandTokens) seg.tokens[idx].risk = own;
     }
   }
 
@@ -653,14 +834,25 @@ function parseInternal(src: string, depth: number): ParsedCommand {
   for (const s of segments) risk = maxRisk(risk, s.risk);
   // コマンドも入れ子も無い（キーワードだけ、空など）なら不明扱い
   if (!segments.some((s) => s.commandName || s.nested.length)) risk = "neutral";
-  return {
-    segments,
-    trailingSeparator,
-    risk,
-    commands: segments
-      .filter((s) => s.commandName)
-      .map((s) => ({ name: s.commandName as string, risk: s.risk })),
-  };
+
+  // 要約チップ（ソース順）と、色分け用の atom 列
+  const commands: Chip[] = [];
+  const atoms: Atom[] = [...sepAtoms];
+  for (const seg of segments) {
+    seg.tokens.forEach((t, idx) => {
+      if (seg.commandName && seg.commandTokens[0] === idx) commands.push({ name: seg.commandName, risk: seg.ownRisk, nested: false });
+      if (t.innerCommands) for (const c of t.innerCommands) commands.push({ ...c, nested: true });
+      atoms.push({ start: t.start, end: t.end, kind: t.kind, text: t.text, risk: t.risk, parts: t.parts });
+    });
+  }
+  atoms.sort((a, b) => a.start - b.start);
+  return { segments, trailingSeparator, risk, commands, atoms };
+}
+
+function bumpOwnRisk(seg: Segment, risk: Risk): void {
+  seg.ownRisk = maxRisk(seg.ownRisk, risk);
+  seg.risk = maxRisk(seg.risk, risk);
+  for (const idx of seg.commandTokens) seg.tokens[idx].risk = seg.ownRisk;
 }
 
 function nameChain(s: Segment): string[] {
@@ -671,15 +863,58 @@ function lastName(s: Segment): string | null {
   return c.length ? c[c.length - 1] : null;
 }
 
+/** 解析結果を、元の文字列と同じ並びの Part 列にする（空白は間に挟む）。連結すると text に一致する。 */
+function atomsToParts(inner: ParsedCommand, text: string): Part[] {
+  const out: Part[] = [];
+  let pos = 0;
+  for (const a of inner.atoms) {
+    if (a.start < pos) continue;
+    if (a.start > pos) out.push({ kind: "arg", text: text.slice(pos, a.start) });
+    if (a.parts) out.push(...a.parts);
+    else out.push({ kind: a.kind, text: a.text, ...(a.risk ? { risk: a.risk } : {}) });
+    pos = a.end;
+  }
+  if (pos < text.length) out.push({ kind: "arg", text: text.slice(pos) });
+  return out;
+}
+
+function chipsOf(inners: ParsedCommand[]): Chip[] {
+  return inners.flatMap((p) => p.commands).map((c) => ({ ...c, nested: true }));
+}
+
+/** 語の中の置換を Part 列にする。置換が無ければ null。 */
+function substitutionParts(
+  text: string,
+  base: PartKind,
+  depth: number,
+): { parts: Part[]; inner: ParsedCommand[] } | null {
+  const subs = findSubstitutions(text);
+  if (subs.length === 0) return null;
+  const parts: Part[] = [];
+  const inner: ParsedCommand[] = [];
+  let pos = 0;
+  for (const s of subs) {
+    if (s.start > pos) parts.push({ kind: base, text: text.slice(pos, s.start) });
+    parts.push({ kind: "punct", text: text.slice(s.start, s.innerStart) });
+    const innerText = text.slice(s.innerStart, s.innerEnd);
+    const p = parseInternal(innerText, depth + 1);
+    inner.push(p);
+    parts.push(...atomsToParts(p, innerText));
+    if (s.end > s.innerEnd) parts.push({ kind: "punct", text: text.slice(s.innerEnd, s.end) });
+    pos = s.end;
+  }
+  if (pos < text.length) parts.push({ kind: base, text: text.slice(pos) });
+  return { parts: parts.filter((p) => p.text.length > 0), inner };
+}
+
 const KEYWORDS = new Set([
   "if", "then", "elif", "else", "fi", "for", "while", "until", "do", "done",
-  "case", "esac", "in", "select", "function", "!", "{", "}", "time",
+  "case", "esac", "in", "select", "function", "!", "{", "}", "(", ")", "time",
 ]);
 /** この後ろの語がコマンドになるキーワード */
-const KEYWORDS_BEFORE_COMMAND = new Set(["if", "then", "elif", "else", "while", "until", "do", "!", "{", "time"]);
-/** 後ろにコマンドを持たないキーワード（for NAME in ... / case WORD in ...） */
-const KEYWORDS_BEFORE_WORDS = new Set(["for", "select", "case", "function"]);
-const GROUP_SEPARATOR_WORDS = new Set([";", "&&", "||", "|", "|&", "&"]);
+const KEYWORDS_BEFORE_COMMAND = new Set(["if", "then", "elif", "else", "while", "until", "do", "!", "{", "(", "time"]);
+/** 後ろにコマンドを持たないキーワード（for NAME in ... / case WORD in） */
+const KEYWORDS_BEFORE_WORDS = new Set(["for", "select", "case"]);
 /** 引数の文字列を実行する（読めない）インタープリタ */
 export const INTERPRETERS: readonly string[] = ["python", "python3", "node", "ruby", "perl", "deno", "bun", "osascript"];
 export const INLINE_SHELLS: readonly string[] = ["sh", "bash", "zsh", "dash"];
@@ -699,10 +934,13 @@ function analyze(src: string, sb: SegBuild, depth: number): Segment {
   let wrapper = "";
   let skipValue = false;
   let outRedirect = false;
-  let locked = false; // 最初のコマンド（とラッパー）が決まったあとは chain に足さない
-  let sawKeywordCtx: "words" | null = null;
+  let dynamic = false; // コマンド位置が `$(...)` など（実行されるものが読めない）
+  let kwCtx: "words" | null = null;
+  let fn: 0 | 1 | 2 = 0; // 関数定義の見出しの途中
 
-  for (const w of sb.words) {
+  const words = sb.words;
+  for (let wi = 0; wi < words.length; wi++) {
+    const w = words[wi];
     const text = src.slice(w.start, w.end);
     let kind: TokenKind;
     if (w.kind === "redirect") {
@@ -719,41 +957,59 @@ function analyze(src: string, sb: SegBuild, depth: number): Segment {
     else if (skipValue) {
       skipValue = false;
       kind = "arg";
-    } else if (GROUP_SEPARATOR_WORDS.has(text)) {
-      // { ...; ... } の中の区切り。次の語はまた命令の先頭
-      kind = "arg";
-      expect = "cmd";
-      sawKeywordCtx = null;
-    } else if (expect === "cmd" && KEYWORDS.has(text)) {
-      kind = "keyword";
-      if (KEYWORDS_BEFORE_WORDS.has(text)) {
+    } else {
+      if (fn === 2 && !PARENS_RE.test(text)) fn = 0;
+      const next = words[wi + 1];
+      const nextText = next && next.kind === "word" ? src.slice(next.start, next.end) : "";
+      if (fn === 1) {
+        kind = "funcdef"; // function NAME
+        fn = FUNCDEF_RE.test(text) ? 0 : 2;
+        expect = "cmd";
+      } else if (fn === 2) {
+        kind = "funcdef"; // ()
+        fn = 0;
+      } else if (expect === "cmd" && text === "function") {
+        kind = "keyword";
+        fn = 1;
+      } else if (expect === "cmd" && FUNCDEF_RE.test(text)) {
+        kind = "funcdef"; // NAME()
+      } else if (expect === "cmd" && NAME_RE.test(text) && PARENS_RE.test(nextText)) {
+        kind = "funcdef"; // NAME ()
+        fn = 2;
+      } else if (expect === "cmd" && KEYWORDS.has(text)) {
+        kind = "keyword";
+        if (KEYWORDS_BEFORE_WORDS.has(text)) {
+          expect = "none";
+          kwCtx = "words";
+        } else if (!KEYWORDS_BEFORE_COMMAND.has(text)) expect = "none"; // fi done esac } ) in
+      } else if (expect === "none" && kwCtx === "words" && text === "in") {
+        kind = "keyword";
+      } else if (expect !== "none" && ENV_RE.test(text)) kind = "env";
+      else if (expect === "cmd" && text.startsWith("(")) {
+        kind = "arg";
         expect = "none";
-        sawKeywordCtx = "words";
-      } else if (!KEYWORDS_BEFORE_COMMAND.has(text)) expect = "none"; // fi done esac } in
-    } else if (expect === "none" && sawKeywordCtx === "words" && text === "in") {
-      kind = "keyword";
-    } else if (expect !== "none" && ENV_RE.test(text)) kind = "env";
-    else if (expect === "cmd" && text.startsWith("(")) {
-      kind = "arg";
-      expect = "none";
-    } else if (expect === "cmd" && text.endsWith(")") && !text.includes("(")) {
-      kind = "arg"; // case のパターン `a)`
-    } else if (expect === "wrapped" && (text.startsWith("-") || NUMBER_RE.test(text))) {
-      kind = "arg";
-      if (WRAPPERS[wrapper]?.includes(text)) skipValue = true;
-    } else if (expect !== "none") {
-      kind = "command";
-      if (!locked) chain.push(tokens.length);
-      const nm = baseName(unquote(text));
-      if (nm in WRAPPERS) {
-        expect = "wrapped";
-        wrapper = nm;
-      } else {
-        expect = "none";
-        locked = true;
-      }
-    } else kind = /['"]/.test(text) ? "string" : "arg";
-    tokens.push({ kind, text });
+      } else if (expect === "cmd" && text.endsWith(")") && !text.includes("(")) {
+        kind = "arg"; // case のパターン `a)`
+      } else if (expect === "wrapped" && (text.startsWith("-") || NUMBER_RE.test(text))) {
+        kind = "arg";
+        if (WRAPPERS[wrapper]?.includes(text)) skipValue = true;
+      } else if (expect !== "none") {
+        if (findSubstitutions(text).length > 0) {
+          kind = "arg"; // `$(cmd)` 自体がコマンド位置: 実行されるものは読めない
+          dynamic = true;
+          expect = "none";
+        } else {
+          kind = "command";
+          chain.push(tokens.length);
+          const nm = baseName(unquote(text));
+          if (nm in WRAPPERS) {
+            expect = "wrapped";
+            wrapper = nm;
+          } else expect = "none";
+        }
+      } else kind = /['"]/.test(text) ? "string" : "arg";
+    }
+    tokens.push({ kind, text, start: w.start, end: w.end });
   }
 
   const names = chain.map((idx) => baseName(unquote(tokens[idx].text)));
@@ -771,7 +1027,7 @@ function analyze(src: string, sb: SegBuild, depth: number): Segment {
   const hasHeredoc = tokens.some((t) => t.kind === "heredoc");
 
   // コマンドを持たないセグメント（キーワードだけ・代入だけなど）は何も上げ下げしない
-  let ownRisk: Risk = "readonly";
+  let ownRisk: Risk = dynamic && names.length === 0 ? "neutral" : "readonly";
   if (names.length > 0) {
     names.forEach((nm, idx) => {
       if (idx === names.length - 1) ownRisk = maxRisk(ownRisk, classify(nm, args, hasHeredoc));
@@ -780,39 +1036,76 @@ function analyze(src: string, sb: SegBuild, depth: number): Segment {
   }
   if (outRedirect && RANK[ownRisk] < RANK.caution) ownRisk = "caution";
 
-  // 入れ子のコマンド
-  const nested: NestedCommand[] = [];
-  let risk: Risk = ownRisk;
-  const addInner = (inner: ParsedCommand): void => {
-    for (const s of inner.segments) {
-      if (s.commandName) nested.push({ name: s.commandName, risk: s.ownRisk });
-      for (const x of s.nested) nested.push(x);
-    }
-    if (inner.segments.length) risk = maxRisk(risk, inner.risk);
-  };
-  for (const [a, b] of sb.nestedSpans) addInner(parseInternal(src.slice(a, b), depth + 1));
-
   // `sh -c '...'` / `eval '...'`: 文字列の中身をスクリプトとして読む
   const last = names.length ? names[names.length - 1] : "";
-  let script: string | null = null;
+  let scriptToken: Token | null = null;
+  let scriptText: string | null = null;
   if (INLINE_SHELLS.includes(last)) {
     const flag = argTokens.findIndex((t) => /^-[A-Za-z]*c[A-Za-z]*$/.test(unquote(t.text)));
-    if (flag >= 0 && argTokens[flag + 1]) script = stripOuterQuotes(argTokens[flag + 1].text);
+    if (flag >= 0 && argTokens[flag + 1]) {
+      scriptToken = argTokens[flag + 1];
+      scriptText = stripOuterQuotes(scriptToken.text);
+    }
   } else if (last === "eval" && argTokens.length) {
-    script = argTokens.map((t) => stripOuterQuotes(t.text)).join(" ");
-  }
-  if (script !== null) {
-    const before = nested.length;
-    addInner(parseInternal(script, depth + 1));
-    risk = maxRisk(risk, "caution");
-    // ダウンロードしたものをそのまま実行する
-    if (nested.slice(before).some((x) => DOWNLOADERS.includes(x.name.split(" ").pop() ?? ""))) risk = "danger";
+    if (argTokens.length === 1) {
+      scriptToken = argTokens[0];
+      scriptText = stripOuterQuotes(scriptToken.text);
+    } else scriptText = argTokens.map((t) => stripOuterQuotes(t.text)).join(" ");
   }
 
+  const nested: NestedCommand[] = [];
+  let risk: Risk = ownRisk;
+  const absorb = (inners: ParsedCommand[]): void => {
+    for (const p of inners) {
+      for (const c of p.commands) nested.push({ name: c.name, risk: c.risk });
+      if (p.commands.length > 0 || RANK[p.risk] >= RANK.caution) risk = maxRisk(risk, p.risk);
+    }
+  };
+
+  // トークン内の置換（`$( )` / バッククォート / `<( )`）とヒアドキュメント本体の展開
+  tokens.forEach((t, idx) => {
+    if (t === scriptToken) return;
+    const w = words[idx];
+    const base: PartKind | null =
+      t.kind === "arg" || t.kind === "string" || t.kind === "env" || t.kind === "redirect"
+        ? t.kind
+        : t.kind === "heredoc" && w.expand
+          ? "heredoc"
+          : null;
+    if (!base) return;
+    const r = substitutionParts(t.text, base, depth);
+    if (!r) return;
+    t.parts = r.parts;
+    t.innerCommands = chipsOf(r.inner);
+    absorb(r.inner);
+  });
+
+  if (scriptToken && scriptText !== null) {
+    const raw = scriptToken.text;
+    const quoted = raw.length >= 2 && (raw[0] === "'" || raw[0] === '"') && raw[raw.length - 1] === raw[0];
+    const body = quoted ? raw.slice(1, -1) : raw;
+    const p = parseInternal(body, depth + 1);
+    scriptToken.parts = quoted
+      ? [{ kind: "punct", text: raw[0] }, ...atomsToParts(p, body), { kind: "punct", text: raw[0] }]
+      : atomsToParts(p, body);
+    scriptToken.innerCommands = chipsOf([p]);
+    absorb([p]);
+  } else if (scriptText !== null) {
+    absorb([parseInternal(scriptText, depth + 1)]);
+  }
+  if (scriptText !== null) {
+    risk = maxRisk(risk, "caution");
+    // ダウンロードしたものをそのまま実行する
+    if (nested.some((x) => DOWNLOADERS.includes(x.name.split(" ").pop() ?? ""))) risk = "danger";
+  }
+
+  for (const idx of chain) tokens[idx].risk = ownRisk;
   return {
     separator: sb.separator,
     pipeStage: 0,
+    depth: sb.depth,
     tokens,
+    commandTokens: chain,
     commandName: names.length ? names.join(" ") : null,
     nested,
     ownRisk,

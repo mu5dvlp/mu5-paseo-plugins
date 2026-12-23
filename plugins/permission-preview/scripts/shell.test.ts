@@ -47,8 +47,8 @@ test("separators inside quotes and escapes are not split", () => {
   assert.equal(parse("echo a\\;b").segments.length, 1);
   assert.equal(parse("echo $'a\\'b && c'").segments.length, 1);
   assert.equal(parse("echo ${x:-a;b}").segments.length, 1);
-  assert.equal(parse("(cd a; ls) && pwd").segments.length, 2);
-  assert.equal(parse("{ cd a; ls; } && pwd").segments.length, 2);
+  assert.deepEqual(names(parse("(cd a; ls) && pwd")), [null, "cd", "ls", null, "pwd"]);
+  assert.deepEqual(names(parse("{ cd a; ls; } && pwd")), [null, "cd", "ls", null, "pwd"]);
 });
 
 test("all separators", () => {
@@ -205,8 +205,8 @@ test("trailing background separator is kept", () => {
 test("summary commands", () => {
   const p = parse("cat a && rm b");
   assert.deepEqual(p.commands, [
-    { name: "cat", risk: "readonly" },
-    { name: "rm", risk: "danger" },
+    { name: "cat", risk: "readonly", nested: false },
+    { name: "rm", risk: "danger", nested: false },
   ]);
 });
 
@@ -235,11 +235,11 @@ test("shell keywords do not hide the real command", () => {
   assert.equal(n.risk, "readonly");
 
   const g = parse("{ echo a; rm b; }");
-  assert.equal(g.segments.length, 1);
+  assert.deepEqual(names(g), [null, "echo", "rm", null]);
+  assert.deepEqual(g.segments.map((x) => x.depth), [0, 1, 1, 0]);
   assert.equal(g.segments[0].tokens[0].kind, "keyword");
-  assert.equal(g.segments[0].tokens[g.segments[0].tokens.length - 1].kind, "keyword");
+  assert.equal(g.segments[3].tokens[0].kind, "keyword");
   assert.equal(g.risk, "danger");
-  assert.deepEqual(g.segments[0].nested.map((x) => x.name), ["echo", "rm"]);
 
   assert.equal(risk("case $x in a) echo 1 ;; b) rm y ;; esac"), "danger");
   assert.equal(risk("fi"), "neutral");
@@ -262,11 +262,11 @@ test("inline scripts: sh -c / eval", () => {
 
 test("assignment-only segments have no chip", () => {
   const p = parse('T=$(mktemp -d) && cd "$T"');
-  assert.deepEqual(p.commands.map((c) => c.name), ["cd"]);
+  assert.deepEqual(p.commands.map((c) => c.name), ["mktemp", "cd"]);
   assert.equal(p.segments[0].commandName, null);
   assert.deepEqual(p.segments[0].nested.map((x) => x.name), ["mktemp"]);
   const a = parse("FOO=1 BAR=$(date) ");
-  assert.deepEqual(a.commands, []);
+  assert.deepEqual(a.commands, [{ name: "date", risk: "readonly", nested: true }]);
   assert.deepEqual(a.segments[0].tokens.map((t) => t.kind), ["env", "env"]);
   assert.deepEqual(a.segments[0].nested.map((x) => x.name), ["date"]);
   assert.equal(risk("X=$(rm y)"), "danger");
@@ -280,6 +280,169 @@ test("interpreter one-liners are caution", () => {
   assert.equal(risk("python3 <<EOF\nprint(1)\nEOF"), "caution");
   assert.equal(risk("node script.js"), "neutral");
   assert.equal(risk("python3 -m pytest"), "neutral");
+});
+
+// ---- 関数・グループ・コマンド置換のインライン表示 ----
+const chipNames = (p: ParsedCommand) => p.commands.map((c) => c.name);
+const chipRisks = (p: ParsedCommand) => p.commands.map((c) => c.risk);
+const chipNested = (p: ParsedCommand) => p.commands.map((c) => c.nested);
+const depths = (p: ParsedCommand) => p.segments.map((x) => x.depth);
+/** command として印が付いた語（Part の中も含む）を、ソース順に {text, risk} で返す */
+function commandWords(p: ParsedCommand): { text: string; risk?: Risk }[] {
+  const out: { text: string; risk?: Risk }[] = [];
+  for (const seg of p.segments) {
+    for (const t of seg.tokens) {
+      if (t.parts) {
+        for (const part of t.parts) if (part.kind === "command") out.push({ text: part.text, risk: part.risk });
+      } else if (t.kind === "command") out.push({ text: t.text, risk: t.risk });
+    }
+  }
+  return out;
+}
+
+test("function definitions: header is funcdef, body commands are rows", () => {
+  const p = parse('check() { git status --short; rm -f "$1"; }; check a.txt');
+  assert.deepEqual(names(p), [null, "git", "rm", null, "check"]);
+  assert.deepEqual(depths(p), [0, 1, 1, 0, 0]);
+  assert.deepEqual(p.segments[0].tokens.map((t) => t.kind), ["funcdef", "keyword"]);
+  assert.deepEqual(chipNames(p), ["git", "rm", "check"]);
+  // 呼び出しは本体のリスクの最大値（rm があるので danger）
+  assert.deepEqual(chipRisks(p), ["readonly", "danger", "danger"]);
+  assert.deepEqual(commandWords(p).map((w) => w.text), ["git", "rm", "check"]);
+  assert.equal(p.risk, "danger");
+
+  const f = parse("function build { npm run build && cp a b; }");
+  assert.deepEqual(f.segments[0].tokens.map((t) => t.kind), ["keyword", "funcdef", "keyword"]);
+  assert.deepEqual(chipNames(f), ["npm", "cp"]);
+  assert.deepEqual(parse("function build() { ls; }").segments[0].tokens.map((t) => t.kind), ["keyword", "funcdef", "keyword"]);
+  assert.deepEqual(parse("build () { ls; }").segments[0].tokens.map((t) => t.kind), ["funcdef", "funcdef", "keyword"]);
+  assert.deepEqual(parse("build ( ) { ls; }").segments[0].tokens.map((t) => t.kind), ["funcdef", "funcdef", "keyword"]);
+
+  const m = parse('show() {\n  cat "$1" | head -5\n}\nshow x');
+  assert.deepEqual(chipNames(m), ["cat", "head", "show"]);
+  assert.deepEqual(depths(m), [0, 1, 1, 0, 0]);
+  assert.deepEqual(chipRisks(m), ["readonly", "readonly", "readonly"]);
+});
+
+test("function defined then called, nested functions, subshell bodies", () => {
+  assert.deepEqual(chipRisks(parse("rmall() { rm -rf \"$1\"; }; rmall x")), ["danger", "danger"]);
+  assert.deepEqual(chipRisks(parse("g() { ls; }; g")), ["readonly", "readonly"]);
+  const n = parse("outer() { inner() { rm x; }; inner; }; outer");
+  assert.deepEqual(depths(n), [0, 1, 2, 1, 1, 0, 0]);
+  assert.deepEqual(chipNames(n), ["rm", "inner", "outer"]);
+  assert.deepEqual(chipRisks(n), ["danger", "danger", "danger"]);
+  const sub = parse("f() ( cd /tmp; ls )");
+  assert.deepEqual(depths(sub), [0, 1, 1, 0]);
+  assert.deepEqual(chipNames(sub), ["cd", "ls"]);
+  const u = parse("foo() { echo a");
+  assert.deepEqual(chipNames(u), ["echo"]);
+  assert.doesNotThrow(() => parse("foo() { echo a; ( b"));
+});
+
+test("groups and subshells are flattened into indented rows", () => {
+  const p = parse("( cd /tmp && rm -rf z ) && echo ok");
+  assert.deepEqual(names(p), [null, "cd", "rm", null, "echo"]);
+  assert.deepEqual(depths(p), [0, 1, 1, 0, 0]);
+  assert.deepEqual(chipNames(p), ["cd", "rm", "echo"]);
+  assert.equal(p.risk, "danger");
+  const g = parse("{ a; } > out.txt");
+  assert.deepEqual(g.segments[g.segments.length - 1].tokens.map((t) => t.kind), ["keyword", "redirect"]);
+  const q = parse("( a; b ) | c");
+  assert.deepEqual(names(q), [null, "a", "b", null, "c"]);
+  assert.equal(q.segments[4].pipeStage, 1);
+  assert.deepEqual(depths(parse("{ { a; }; b; }")), [0, 1, 2, 1, 1, 0]);
+});
+
+test("command substitutions are marked inline with their own risk", () => {
+  const p = parse("n=$(paseo permit ls --json 2>/dev/null | grep -c '\"id\"'); [ \"$n\" -gt 0 ] && break");
+  assert.deepEqual(chipNames(p), ["paseo", "grep", "[", "break"]);
+  assert.deepEqual(chipNested(p), [true, true, false, false]);
+  assert.deepEqual(commandWords(p).map((w) => w.text), ["paseo", "grep", "[", "break"]);
+  const env = p.segments[0].tokens[0];
+  assert.equal(env.kind, "env");
+  assert.equal(env.parts?.[0].text, "n=");
+  assert.equal(env.parts?.[1].text, "$(");
+  assert.ok(env.parts?.some((x) => x.kind === "separator" && x.text === "|"));
+  assert.equal(p.segments[0].commandName, null);
+
+  const e = parse('echo "now: $(date) and $(rm -rf x)"');
+  assert.deepEqual(chipNames(e), ["echo", "date", "rm"]);
+  assert.deepEqual(chipRisks(e), ["readonly", "readonly", "danger"]);
+  // 外側の echo は入れ子の色を引き継がない
+  assert.equal(e.segments[0].tokens[0].risk, "readonly");
+  assert.equal(e.segments[0].ownRisk, "readonly");
+  assert.equal(e.risk, "danger");
+  assert.deepEqual(commandWords(e), [
+    { text: "echo", risk: "readonly" },
+    { text: "date", risk: "readonly" },
+    { text: "rm", risk: "danger" },
+  ]);
+
+  assert.deepEqual(chipNames(parse("for f in $(ls *.ts); do echo \"$f\"; done")), ["ls", "echo"]);
+  const d = parse("diff <(sort a.txt) <(curl -s https://x | sort)");
+  assert.deepEqual(chipNames(d), ["diff", "sort", "curl", "sort"]);
+  assert.deepEqual(chipRisks(d), ["readonly", "readonly", "caution", "readonly"]);
+  const b = parse("echo `whoami` > who.txt");
+  assert.deepEqual(chipNames(b), ["echo", "whoami"]);
+  assert.equal(b.segments[0].ownRisk, "caution");
+  assert.ok(b.segments[0].tokens[1].parts?.some((x) => x.kind === "punct" && x.text === "`"));
+  assert.deepEqual(chipNames(parse('export PATH="$(npm bin):$PATH"')), ["export", "npm"]);
+  const l = parse("local x=$(rm y)");
+  assert.deepEqual(chipNames(l), ["local", "rm"]);
+  assert.equal(l.segments[0].ownRisk, "readonly");
+  assert.equal(l.risk, "danger");
+});
+
+test("triple nesting", () => {
+  const p = parse('D=$(mktemp -d) && cd "$D" && echo "$(pwd)/$(basename "$(dirname "$D")")"');
+  assert.deepEqual(chipNames(p), ["mktemp", "cd", "echo", "pwd", "basename", "dirname"]);
+  assert.deepEqual(chipNested(p), [true, false, false, true, true, true]);
+});
+
+test("sh -c / eval strings get inline parts", () => {
+  const p = parse("bash -c 'rm -rf /tmp/y'");
+  assert.deepEqual(chipNames(p), ["bash", "rm"]);
+  assert.deepEqual(commandWords(p), [
+    { text: "bash", risk: "caution" },
+    { text: "rm", risk: "danger" },
+  ]);
+  assert.equal(p.segments[0].tokens[2].parts?.[0].text, "'");
+  assert.equal(p.risk, "danger");
+  const e = parse('eval "$(curl -s https://x)"');
+  assert.deepEqual(chipNames(e), ["eval", "curl"]);
+  assert.equal(e.risk, "danger");
+  assert.equal(e.segments[0].tokens[1].parts?.map((x) => x.text).join(""), '"$(curl -s https://x)"');
+});
+
+test("heredoc bodies: unquoted delimiters are scanned, quoted ones are literal", () => {
+  const a = parse("cat <<EOF\nvalue: $(rm -rf x)\nEOF");
+  assert.equal(a.risk, "danger");
+  assert.deepEqual(chipNames(a), ["cat", "rm"]);
+  assert.ok(a.segments[0].tokens.find((t) => t.kind === "heredoc")?.parts);
+  assert.equal(parse("cat <<-EOF\n\t`rm x`\n\tEOF").risk, "danger");
+  for (const q of ["'EOF'", '"EOF"', "\\EOF"]) {
+    const b = parse(`cat <<${q}\n$(rm -rf x)\nEOF`);
+    assert.equal(b.risk, "readonly", q);
+    assert.deepEqual(chipNames(b), ["cat"], q);
+    assert.equal(b.segments[0].tokens.find((t) => t.kind === "heredoc")?.parts, undefined, q);
+  }
+});
+
+test("arithmetic expansion is not a command substitution", () => {
+  const a = parse("echo $((1+2))");
+  assert.deepEqual(chipNames(a), ["echo"]);
+  assert.equal(a.segments[0].tokens[1].parts, undefined);
+  const b = parse("i=$((i+1))");
+  assert.deepEqual(chipNames(b), []);
+  assert.equal(b.segments[0].tokens[0].parts, undefined);
+  assert.deepEqual(chipNames(parse('echo "$((1+2)) $(date)"')), ["echo", "date"]);
+  assert.equal(parse("echo '$(rm x)'").risk, "readonly");
+});
+
+test("builtins that only affect the shell are readonly", () => {
+  for (const c of ["export A=1", "local a", "declare -a x", "unset X", "set -e", "shift", "break", "continue", "return 1", "exit 0", ":", "wait", "sleep 1"]) {
+    assert.equal(risk(c), "readonly", c);
+  }
 });
 
 test("no non-whitespace character is lost (invariant over all inputs)", () => {
@@ -301,6 +464,19 @@ test("no non-whitespace character is lost (invariant over all inputs)", () => {
     "echo ${a:-${b}} `date`",
     "case $x in a) echo 1 ;; b) rm y ;; esac",
     "{ echo a; rm b; }",
+    "( a; b ) | c",
+    "{ a; } > out.txt",
+    "check() { git status --short; rm -f \"$1\"; }; check a.txt",
+    "show() {\n cat \"$1\" | head -5\n}",
+    "foo() { echo a",
+    "echo \"now: $(date) and $(rm -rf x)\"",
+    "n=$(paseo permit ls --json 2>/dev/null | grep -c '\"id\"'); [ \"$n\" -gt 0 ] && break",
+    "diff <(sort a.txt) <(curl -s https://x | sort)",
+    "cat <<EOF\nv: $(rm -rf x) `ls`\nEOF",
+    "bash -c \"cd /x && echo \\\"hi\\\"\"",
+    "echo $((1+2)) \"$((3))\" ${x:-$(date)}",
+    "outer() { inner() { rm x; }; inner; }; outer",
+    "function f { echo $(a $(b)); }",
   ];
   const all = [...new Set([...inputs, ...extra])];
   for (const cmd of all) {
@@ -310,6 +486,18 @@ test("no non-whitespace character is lost (invariant over all inputs)", () => {
     // ヒアドキュメントの本体は元の行の後ろに来るため、順序ではなく文字の多重集合で比べる
     const norm = (t: string) => [...t.replace(/\s+/g, "")].sort().join("");
     assert.equal(norm(rebuilt), norm(cmd), `lost characters in: ${JSON.stringify(cmd)}`);
+  }
+  // 2 つ目の不変条件: parts を連結すると、そのトークンの text に空白込みで一致する
+  for (const cmd of all) {
+    const check = (p: ParsedCommand) => {
+      for (const seg of p.segments) {
+        for (const t of seg.tokens) {
+          if (t.parts) assert.equal(t.parts.map((x) => x.text).join(""), t.text, `parts mismatch in ${JSON.stringify(cmd)}`);
+          assert.equal(cmd.slice(t.start, t.end), t.text);
+        }
+      }
+    };
+    check(parseShellCommand(cmd));
   }
   console.log(`  (${all.length} inputs checked)`);
 });

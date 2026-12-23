@@ -5,7 +5,7 @@ The built-in card shows the command as one long line, such as `cat aaa && echo "
 ## What it shows
 
 - Quoted strings, redirects, environment assignments, comments and heredoc bodies each get their own style. Nothing is hidden from the command, except that only the first 12 lines of a heredoc body are shown, and the card says so.
-- Commands hidden inside `$( ... )` and backticks are listed on the row ("内部で実行"), and they raise the row's risk.
+- Commands inside `$( ... )`, backticks, `<( ... )`, `bash -c '...'` and `eval '...'` are marked in place with their own risk color, and they raise the row's risk. Function bodies, `{ ... }` groups and `( ... )` subshells are shown as indented rows. Chips for commands found inside a substitution have a dashed border.
 - The card appears only when it helps: two or more commands, a command longer than 80 characters, or a command estimated as caution or danger.
 
 ## Risk colors
