@@ -1,0 +1,8 @@
+{
+  "id": "permission-preview",
+  "name": "Permission Preview",
+  "media": [],
+  "requirements": {
+    "paseo": ">=0.22.2"
+  }
+}

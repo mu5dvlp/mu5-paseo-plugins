@@ -15,6 +15,7 @@ mu5dvlp の [Paseo](https://paseo.sh) プラグイン集。各プラグインは
 | `plugins/gh-auth-selector` | `paseo-gh-auth-selector` | サイドバーから `gh` のアカウントを切り替え | `plugins/gh-auth-selector/CLAUDE.md` |
 | `plugins/git-graph` | `paseo-git-graph` | ワークスペースの Git コミットグラフをパネル表示し、右クリックメニューからタグ・ブランチの操作と cherry-pick、コミットの検索、リモートの管理ができる | `plugins/git-graph/CLAUDE.md` |
 | `plugins/mu5-sidebar` | `mu5-sidebar` | プロジェクト区切り・アイコン・並べ替え・非表示・ワークスペース操作付きのサイドバービュー | `plugins/mu5-sidebar/CLAUDE.md` |
+| `plugins/permission-preview` | `permission-preview` | シェルコマンドの許可要求の上に、コマンドを 1 行ずつに分けた内訳カードを出す（リスクを色分け） | `plugins/permission-preview/CLAUDE.md` |
 
 ## 2. 構成
 

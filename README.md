@@ -11,6 +11,7 @@ mu5dvlp の Paseo プラグイン集。各プラグインは `plugins/<name>` �
 | [`plugins/gh-auth-selector`](plugins/gh-auth-selector) | `paseo-gh-auth-selector` | サイドバーから GitHub CLI (`gh`) のアカウントを切り替え |
 | [`plugins/git-graph`](plugins/git-graph) | `paseo-git-graph` | ワークスペースの Git コミットグラフをパネル表示し、右クリックメニューからタグ・ブランチの操作と cherry-pick、コミットの検索、リモートの管理ができる |
 | [`plugins/mu5-sidebar`](plugins/mu5-sidebar) | `mu5-sidebar` | プロジェクト区切り・アイコン・並べ替え・非表示・ワークスペース操作付きのサイドバービュー |
+| [`plugins/permission-preview`](plugins/permission-preview) | `permission-preview` | シェルコマンドの許可要求の上に、コマンドを 1 行ずつに分けた内訳カードを出す（リスクを色分け） |
 
 ## インストール
 
@@ -24,6 +25,7 @@ paseo plugin install git:mu5dvlp/mu5-paseo-plugins:plugins/docker-dashboard --re
 paseo plugin install git:mu5dvlp/mu5-paseo-plugins:plugins/gh-auth-selector --ref main
 paseo plugin install git:mu5dvlp/mu5-paseo-plugins:plugins/git-graph --ref main
 paseo plugin install git:mu5dvlp/mu5-paseo-plugins:plugins/mu5-sidebar --ref main
+paseo plugin install git:mu5dvlp/mu5-paseo-plugins:plugins/permission-preview --ref main
 ```
 
 新しいコミットを取り込むときは `paseo plugin update <plugin-id>`。
