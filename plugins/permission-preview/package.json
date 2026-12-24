@@ -13,7 +13,8 @@
   ],
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "node --experimental-strip-types scripts/shell.test.ts"
+    "test": "node --experimental-strip-types scripts/shell.test.ts",
+    "eval": "node --experimental-strip-types scripts/eval-corpus.ts"
   },
   "devDependencies": {
     "@getpaseo/plugin": "0.22.2",

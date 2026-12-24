@@ -26,6 +26,7 @@
 
 ## 一覧
 
+- [2026-12-24 permission-preview が、一部の書き方で中のコマンドを見落として「読み取り」と表示していた](2026-12-24-permission-preview-hidden-commands.md)
 - [2026-12-23 permission-preview の内訳カードが、解決済みの許可要求を表示し続けた](2026-12-23-permission-preview-stale-pending-permissions.md)
 - [2026-12-22 git-graph のリモート操作で、想定と違った git の仕様](2026-12-22-git-graph-remote-commands-pitfalls.md)
 - [2026-12-17 browser-profiles のヘッダーボタンとプロファイル画像の表示崩れ](2026-12-17-browser-profiles-header-and-avatar-rendering.md)

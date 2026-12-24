@@ -1,0 +1,15 @@
+{
+  "name": "permission-preview-render",
+  "private": true,
+  "type": "module",
+  "description": "Dev-only harness: screenshot the PermissionPreview card with headless Chrome",
+  "scripts": {
+    "shoot": "node shoot.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0",
+    "react": "19.1.0",
+    "react-dom": "19.1.0",
+    "react-native-web": "^0.21.0"
+  }
+}

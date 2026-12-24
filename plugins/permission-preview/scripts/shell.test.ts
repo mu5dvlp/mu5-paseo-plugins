@@ -10,6 +10,7 @@ import {
   replaceList,
   type PendingShellPermission,
 } from "../client/pendingStore.ts";
+import { losesCharacters, tokenViolations } from "./invariants.ts";
 import { parseShellCommand, type ParsedCommand, type Risk } from "../client/shell.ts";
 
 const inputs: string[] = [];
@@ -17,6 +18,8 @@ function parse(cmd: string): ParsedCommand {
   inputs.push(cmd);
   return parseShellCommand(cmd);
 }
+/** チップの表示に関わる項目だけ */
+const brief = (p: ParsedCommand) => p.commands.map(({ name, risk, nested }) => ({ name, risk, nested }));
 const seps = (p: ParsedCommand) => p.segments.map((s) => s.separator);
 const names = (p: ParsedCommand) => p.segments.map((s) => s.commandName);
 const risks = (p: ParsedCommand) => p.segments.map((s) => s.risk);
@@ -94,7 +97,7 @@ test("env prefix", () => {
   const p = parse("FOO=1 BAR=2 node x.js");
   assert.deepEqual(p.segments[0].tokens.map((t) => t.kind), ["env", "env", "command", "arg"]);
   assert.equal(p.segments[0].commandName, "node");
-  assert.equal(p.segments[0].risk, "neutral");
+  assert.equal(p.segments[0].risk, "caution");
 });
 
 test("wrappers", () => {
@@ -103,11 +106,11 @@ test("wrappers", () => {
   assert.equal(p.segments[0].commandName, "sudo rm");
   assert.equal(p.risk, "danger");
   assert.equal(risk("timeout 10 rm x"), "danger");
-  assert.equal(risk("nohup node a.js"), "neutral");
+  assert.equal(risk("nohup node a.js"), "caution");
   assert.equal(risk("env"), "readonly");
   assert.equal(risk("env FOO=1 ls"), "readonly");
   assert.equal(risk("xargs rm"), "danger");
-  assert.equal(risk("xargs -I {} echo {}"), "caution");
+  assert.equal(risk("xargs -I {} echo {}"), "readonly");
   assert.equal(risk("sudo -u bob ls"), "danger");
 });
 
@@ -118,7 +121,7 @@ test("curl | sh is danger, plain curl is caution", () => {
   assert.equal(p.risk, "danger");
   assert.equal(risk("curl -fsSL https://x | sudo bash"), "danger");
   assert.equal(risk("curl https://x"), "caution");
-  assert.equal(risk("echo a | bash"), "neutral");
+  assert.equal(risk("echo a | bash"), "caution");
 });
 
 test("git rules", () => {
@@ -136,7 +139,7 @@ test("git rules", () => {
   assert.equal(risk("git status"), "readonly");
   assert.equal(risk("git -C /tmp log --oneline"), "readonly");
   assert.equal(risk("git branch"), "readonly");
-  assert.equal(risk("git branch -d x"), "caution");
+  assert.equal(risk("git branch -d x"), "danger");
   assert.equal(risk("git remote -v"), "readonly");
   assert.equal(risk("git frobnicate"), "neutral");
 });
@@ -155,7 +158,7 @@ test("other danger / caution / readonly rules", () => {
   assert.equal(risk("docker rm x"), "danger");
   assert.equal(risk("docker system prune -af"), "danger");
   assert.equal(risk("docker volume rm v"), "danger");
-  assert.equal(risk("docker ps"), "neutral");
+  assert.equal(risk("docker ps"), "readonly");
   assert.equal(risk("npm publish"), "danger");
   assert.equal(risk("npm install"), "caution");
   assert.equal(risk("npm run build"), "caution");
@@ -204,7 +207,7 @@ test("trailing background separator is kept", () => {
 
 test("summary commands", () => {
   const p = parse("cat a && rm b");
-  assert.deepEqual(p.commands, [
+  assert.deepEqual(brief(p), [
     { name: "cat", risk: "readonly", nested: false },
     { name: "rm", risk: "danger", nested: false },
   ]);
@@ -214,7 +217,9 @@ test("shell keywords do not hide the real command", () => {
   const p = parse("if [ -f x ]; then rm x; fi");
   assert.deepEqual(names(p), ["[", "rm", null]);
   assert.deepEqual(p.segments[0].tokens.map((t) => t.kind).slice(0, 2), ["keyword", "command"]);
-  assert.deepEqual(p.segments[1].tokens.map((t) => t.kind), ["keyword", "command", "arg"]);
+  assert.deepEqual(p.segments[0].tokens.map((t) => t.text), ["if", "[", "-f", "x", "]", ";", "then"]);
+  assert.deepEqual(p.segments[1].tokens.map((t) => t.kind), ["command", "arg"]);
+  assert.deepEqual(p.segments.map((s) => s.depth), [0, 1, 0]);
   assert.equal(p.segments[1].risk, "danger");
   assert.equal(p.segments[2].tokens[0].kind, "keyword");
   assert.equal(p.risk, "danger");
@@ -222,7 +227,8 @@ test("shell keywords do not hide the real command", () => {
 
   const f = parse('for f in *.ts; do echo "$f"; rm "$f"; done');
   assert.deepEqual(names(f), [null, "echo", "rm", null]);
-  assert.deepEqual(f.segments[0].tokens.map((t) => t.kind), ["keyword", "arg", "keyword", "arg"]);
+  assert.deepEqual(f.segments[0].tokens.map((t) => t.text), ["for", "f", "in", "*.ts", ";", "do"]);
+  assert.deepEqual(f.segments.map((s) => s.depth), [0, 1, 1, 0]);
   assert.equal(f.risk, "danger");
 
   const w = parse('while read -r l; do echo "$l"; done < in.txt');
@@ -247,17 +253,17 @@ test("shell keywords do not hide the real command", () => {
 });
 
 test("inline scripts: sh -c / eval", () => {
-  const p = parse("bash -c 'rm -rf /tmp/y'");
+  const p = parse("bash -c 'rm -rf /srv/y'");
   assert.equal(p.risk, "danger");
   assert.deepEqual(p.segments[0].nested.map((x) => x.name), ["rm"]);
-  assert.equal(p.segments[0].tokens[2].text, "'rm -rf /tmp/y'");
+  assert.equal(p.segments[0].tokens[2].text, "'rm -rf /srv/y'");
   assert.equal(risk('bash -lc "cd /x && npm publish"'), "danger");
   assert.equal(risk("sh -c 'ls'"), "caution");
   assert.equal(risk("zsh -c 'echo hi'"), "caution");
   // ダウンロードした出力をそのまま eval するので danger
   assert.equal(risk('eval "$(curl -s https://x)"'), "danger");
   assert.equal(risk("eval 'echo hi'"), "caution");
-  assert.equal(risk("bash script.sh"), "neutral");
+  assert.equal(risk("bash script.sh"), "caution");
 });
 
 test("assignment-only segments have no chip", () => {
@@ -266,7 +272,7 @@ test("assignment-only segments have no chip", () => {
   assert.equal(p.segments[0].commandName, null);
   assert.deepEqual(p.segments[0].nested.map((x) => x.name), ["mktemp"]);
   const a = parse("FOO=1 BAR=$(date) ");
-  assert.deepEqual(a.commands, [{ name: "date", risk: "readonly", nested: true }]);
+  assert.deepEqual(brief(a), [{ name: "date", risk: "readonly", nested: true }]);
   assert.deepEqual(a.segments[0].tokens.map((t) => t.kind), ["env", "env"]);
   assert.deepEqual(a.segments[0].nested.map((x) => x.name), ["date"]);
   assert.equal(risk("X=$(rm y)"), "danger");
@@ -278,8 +284,8 @@ test("interpreter one-liners are caution", () => {
   assert.equal(risk("perl -pi -e 's/a/b/' f"), "caution");
   assert.equal(risk("osascript -e 'beep'"), "caution");
   assert.equal(risk("python3 <<EOF\nprint(1)\nEOF"), "caution");
-  assert.equal(risk("node script.js"), "neutral");
-  assert.equal(risk("python3 -m pytest"), "neutral");
+  assert.equal(risk("node script.js"), "caution");
+  assert.equal(risk("python3 -m pytest"), "caution");
 });
 
 // ---- 関数・グループ・コマンド置換のインライン表示 ----
@@ -400,7 +406,7 @@ test("triple nesting", () => {
 });
 
 test("sh -c / eval strings get inline parts", () => {
-  const p = parse("bash -c 'rm -rf /tmp/y'");
+  const p = parse("bash -c 'rm -rf /srv/y'");
   assert.deepEqual(chipNames(p), ["bash", "rm"]);
   assert.deepEqual(commandWords(p), [
     { text: "bash", risk: "caution" },
@@ -445,6 +451,254 @@ test("builtins that only affect the shell are readonly", () => {
   }
 });
 
+// ---- ヒアドキュメント・関数・case・[[ ]]・ラッパー ----
+const chip = (p: ParsedCommand, name: string) => p.commands.find((c) => c.name === name);
+const rows = (p: ParsedCommand) => p.segments.map((x) => `${x.depth}:${x.tokens.map((t) => t.text).join(" ")}`);
+
+test("heredoc bodies follow heredoc rules", () => {
+  assert.deepEqual(chipNames(parse("cat <<EOF\nit's $(rm -rf x)\nEOF")), ["cat", "rm"]);
+  assert.equal(risk("cat <<EOF\nit's $(rm -rf x)\nEOF"), "danger");
+  assert.deepEqual(chipNames(parse('cat <<EOF\nsay "hi `date`\nEOF')), ["cat", "date"]);
+  assert.deepEqual(chipNames(parse("cat <<EOF\np=>({a}); f<(x); y >(z)\nEOF")), ["cat"]);
+  assert.deepEqual(chipNames(parse("cat <<EOF\n\\$(rm x) \\`rm y\\` ${a:-$(date)}\nEOF")), ["cat", "date"]);
+  assert.deepEqual(chipNames(parse("cat <<'EOF'\n$(rm x)\nEOF")), ["cat"]);
+  // `$( )` の中のヒアドキュメントの引用符や `)` は、置換の終わりを乱さない
+  assert.deepEqual(chipNames(parse("git commit -m \"$(cat <<'EOF'\nit's (done) :)\nEOF\n)\" && ls")), ["git", "cat", "ls"]);
+});
+
+test("heredocs fed to a shell are scripts", () => {
+  for (const c of ["bash <<EOF\nrm -rf x\nEOF", "sh -s -- a <<'EOF'\nrm -rf x\nEOF", "zsh <<-EOF\n\trm -rf x\n\tEOF", "ssh host <<'EOF'\nrm -rf x\nEOF", "ssh host bash -s <<EOF\nrm -rf x\nEOF"]) {
+    const p = parse(c);
+    assert.equal(chip(p, "rm")?.nested, true, c);
+    assert.equal(p.risk, "danger", c);
+  }
+  assert.equal(risk("python3 <<'EOF'\nimport os\nEOF"), "caution");
+  assert.deepEqual(chipNames(parse("bash run.sh <<EOF\nrm x\nEOF")), ["bash"]);
+  assert.deepEqual(chipNames(parse("bash <<EOF\necho \\$(rm x)\nEOF")), ["bash", "echo", "rm"]);
+});
+
+test("escaped quotes and substitutions inside a -c string", () => {
+  const p = parse('bash -c "echo \\"a b\\" && echo \\$(rm x)"');
+  assert.deepEqual(chipNames(p), ["bash", "echo", "echo", "rm"]);
+});
+
+test("function headers glued to the brace", () => {
+  for (const c of ["f(){ rm -rf x; }; f", "f(){\n rm -rf x\n}\nf", "function f(){ rm -rf x; }; f", "f (){ rm -rf x; }; f"]) {
+    const p = parse(c);
+    assert.deepEqual(chipNames(p), ["rm", "f"], c);
+    assert.deepEqual(chipRisks(p), ["danger", "danger"], c);
+  }
+});
+
+test("case statements", () => {
+  const p = parse("case $x in (a|b) rm y ;; c) ls ;& *) echo no\nesac");
+  assert.deepEqual(chipNames(p), ["rm", "ls", "echo"]);
+  assert.deepEqual(rows(p), ["0:case $x in", "1:(a|b) rm y ;;", "1:c) ls ;&", "1:*) echo no", "0:esac"]);
+  assert.equal(p.segments[1].tokens[0].kind, "keyword");
+  assert.equal(risk("case $x in a) rm y ;; esac"), "danger");
+  assert.deepEqual(chipNames(parse('case "$1" in\n  -h) ;;\n  start)\n    node s.js\n    ;;\nesac; ls')), ["node", "ls"]);
+  assert.deepEqual(chipNames(parse("x=$(case $y in a) echo 1;; *) rm q;; esac); ls")), ["echo", "rm", "ls"]);
+});
+
+test("[[ ]] and (( )) are single units", () => {
+  const p = parse("[[ $a < b || ( -n $c && d > e ) ]] && echo ok");
+  assert.deepEqual(chipNames(p), ["[[", "echo"]);
+  assert.equal(p.risk, "readonly");
+  const a = parse("((a<b && c>d)); ls");
+  assert.deepEqual(chipNames(a), ["((", "ls"]);
+  assert.equal(a.risk, "readonly");
+  assert.deepEqual(chipNames(parse("for ((i=0;i<3;i++)); do echo $i; done")), ["echo"]);
+  assert.deepEqual(chipNames(parse("if (( n > 3 )); then rm x; fi")), ["((", "rm"]);
+});
+
+test("wrappers and prefixes find the real command", () => {
+  for (const c of [
+    "time -p rm x", "coproc rm x", "coproc NAME { rm x; }", "stdbuf -oL -e 0 rm x", "nice -n 10 rm x", "env -i A=1 rm x",
+    "timeout -k 5 10 rm x", "sudo -u bob -E rm x", "nohup rm x", "caffeinate -i rm x", "watch -n 1 rm x", "watch -n 1 'rm x'",
+    "arch -x86_64 rm x", "xargs -I{} -n1 -P4 rm {}", "command rm x", "exec rm x", "noglob rm x", "nocorrect rm x", "{rm,-rf,x}",
+  ]) {
+    assert.equal(risk(c), "danger", c);
+  }
+  assert.equal(parse("ls | xargs").commands[1].name, "xargs");
+  assert.equal(risk("command -v rm"), "readonly");
+});
+
+test("commands given as arguments", () => {
+  for (const c of [
+    "find . -exec rm -f {} +", "find . -ok sh -c 'rm \"$1\"' _ {} \\;", "ssh -p 22 host 'cd /x && rm -rf y'", "ssh host rm -rf y",
+    "docker exec -it web rm -rf /data", "docker run --rm -v /:/h alpine sh -c 'rm -rf /h'", "docker run --entrypoint rm alpine x",
+    "kubectl exec -it pod -- rm x", "trap 'rm -rf x' EXIT", "git submodule foreach 'git clean -fd'", "npm exec -- rm x",
+  ]) {
+    assert.equal(risk(c), "danger", c);
+  }
+  const s = parse("ssh host 'ls'");
+  assert.deepEqual(chipNames(s), ["ssh", "ls"]);
+  assert.equal(chip(s, "ssh")?.reason, "リモートで実行");
+  const n = parse("npx -y @scope/pkg@1 --x");
+  assert.deepEqual(chipNames(n), ["npx", "@scope/pkg@1"]);
+  assert.equal(chip(n, "@scope/pkg@1")?.nested, true);
+  assert.equal(n.risk, "caution");
+  assert.equal(chip(parse("find . -exec grep -l x {} +"), "grep")?.nested, true);
+});
+
+test("global options before a subcommand are skipped", () => {
+  for (const c of [
+    "git -C /x reset --hard", "git -c a.b=c --no-pager clean -fd", "git --git-dir=/x/.git push -f", "git --git-dir /x push origin +main",
+    "docker --context x rm a", "docker compose -f a.yml down -v", "npm --prefix /x publish", "paseo --host h plugin remove x",
+    "gh -R o/r repo delete --yes",
+  ]) {
+    assert.equal(risk(c), "danger", c);
+  }
+  assert.equal(risk("git -C /x status"), "readonly");
+  // 設定でコマンドを差し込めるので caution
+  assert.equal(risk("git -c alias.x='!rm -rf y' x"), "caution");
+});
+
+test("block layout: do / then move up, bodies are indented", () => {
+  assert.deepEqual(rows(parse("for p in a b c; do\n  echo $p\ndone")), ["0:for p in a b c ; do", "1:echo $p", "0:done"]);
+  assert.deepEqual(rows(parse("if a; then b; elif c\nthen d; else e; fi")), ["0:if a ; then", "1:b", "0:elif c then", "1:d", "0:else", "1:e", "0:fi"]);
+  assert.deepEqual(rows(parse("while read l\ndo\n  echo $l\ndone < f")), ["0:while read l do", "1:echo $l", "0:done < f"]);
+});
+
+// ---- リスク規則 ----
+function each(expected: Risk, commands: string[]) {
+  for (const c of commands) assert.equal(risk(c), expected, c);
+}
+
+test("sed / awk and other tools that can write", () => {
+  each("readonly", ["sed -n 1,5p f", "sed 's/a/b/' f", "awk '{print $1}' f", "awk '$1 > 5' f", "sort f", "uniq -c", "tar -tzf a.tgz", "tar tf a", "unzip -l a.zip", "sips -g pixelWidth a.png", "plutil -p a", "defaults read x", "brew list", "pip3 freeze", "kill -0 1", "tsc --noEmit", "node --version", "python3 -V"]);
+  each("caution", ["sed -i '' s/a/b/ f", "sed --in-place=.bak s/a/b/ f", "sed -n 'w out' f", "sed 's/a/b/w out' f", "awk 'BEGIN{system(\"rm x\")}'", "awk '{print | \"sh\"}'", "awk '{print > \"f\"}'", "awk '{print > f}'", "sort -o f f", "uniq a b", "tar xzf a", "tar -czf a b", "unzip a", "defaults write x y 1", "tsc", "tsc -b --noEmit", "chmod +x a", "node x.js", "./run.sh", "scripts/test.sh", "./cat x", "make", "git -c core.pager=x log", "curl -d a https://x"]);
+  each("danger", ["brew uninstall x", "pip uninstall x", "defaults delete x", "launchctl bootout x", "diskutil eraseDisk a b c", "shutdown -h now", "crontab -r", "chmod 777 a", "dd if=a of=/dev/disk3", "rsync -a --delete a b"]);
+});
+
+test("rm is only downgraded for literal temp paths", () => {
+  each("caution", ["rm /tmp/a", "rm -rf /tmp/x/y /private/tmp/z", "rm -f \"$TMPDIR/a\"", "rm -r /var/folders/h5/x", "rmdir /tmp/a"]);
+  each("danger", ["rm x", "rm -rf /tmp", "rm -rf /tmp/", "rm /tmp/*", "rm /tmp/$X", "rm /tmp/a/$X", "rm /tmp/a/../..", "rm /tmp/a ~/b", "rm /tmp/{a,b}", "rm -rf \"$D\"", "rm /tmp/a /etc/x", "xargs rm /tmp/a", "find . -exec rm {} +", "rm -- /tmp/a -x", "sudo rm /tmp/a"]);
+  assert.equal(parse("rm /tmp/a").commands[0].reason, "一時ファイルを削除");
+});
+
+test("git / gh / paseo / npm / docker tables", () => {
+  each("readonly", ["git branch -a", "git tag -l 'v*'", "git stash list", "git config user.name", "git config --get x", "git fetch origin", "git worktree list", "git ls-remote --heads origin", "gh auth status", "gh pr view 1", "gh api repos/x/y", "gh api -X GET user", "paseo ls", "paseo plugin logs x", "paseo daemon status", "paseo project delete --help", "npm view x", "npm ls", "npm audit", "npm pack --dry-run", "docker ps -a", "docker compose logs", "docker system df"]);
+  each("caution", ["git add .", "git stash", "git stash -m list", "git config user.name x", "git fetch --prune", "git fetch origin main:main", "git reset HEAD x", "gh auth switch -u x", "gh pr create", "gh api -X POST x", "gh api x -f a=b", "gh api graphql -f query=q", "paseo plugin reload x", "paseo run hi", "paseo permit allow a", "paseo stop x", "npm ci", "npm run x", "pnpm test", "yarn", "bun x.ts", "docker compose up -d", "docker compose down", "docker build ."]);
+  each("danger", ["git branch -D x", "git push origin :x", "git push --delete origin x", "git checkout .", "git stash drop", "git tag -d v1", "git remote rm o", "git worktree remove x", "git reflog expire --all", "git gc --prune=now", "git update-ref -d x", "gh repo delete x", "gh api -X DELETE x", "gh api --method=delete x", "gh release delete v1", "paseo plugin remove x", "paseo daemon stop", "paseo restart", "paseo agent archive x", "paseo workspace archive x", "paseo delete x", "npm unpublish x", "docker system prune", "docker compose down --volumes", "docker compose rm"]);
+  each("neutral", ["git frobnicate", "gh frob", "paseo frob", "npm frob", "docker frob", "sometool --help"]);
+});
+
+test("flags placed where they are easy to miss", () => {
+  each("danger", ["gh api -iXDELETE x", "git remote -v rm o"]);
+  each("caution", ["sed -I '' s/a/b/ f", "git -c credential.helper='!rm x' fetch"]);
+  assert.deepEqual(chipNames(parse("if (a) then rm x; fi")), ["a", "rm"]);
+  assert.equal(risk("if (a) then rm x; fi"), "danger");
+  assert.deepEqual(chipNames(parse("for ((i=0;i<1;i++)) do rm x; done")), ["rm"]);
+});
+
+test("reasons are attached to commands, chips and writing redirects", () => {
+  const p = parse("cat a > b 2>&1 >/dev/null; rm -rf x; git push -f; curl x | sh");
+  assert.deepEqual(p.commands.map((c) => c.reason), ["ファイルへ書き込み", "削除", "強制 push", "ダウンロード", "ダウンロードして実行"]);
+  const r = p.segments[0].tokens.filter((t) => t.kind === "redirect");
+  assert.deepEqual(r.map((t) => [t.risk, t.reason]), [["caution", "ファイルへ書き込み"], [undefined, undefined], [undefined, undefined]]);
+  assert.equal(p.segments[1].tokens[0].reason, "削除");
+  const n = parse("echo $(rm x > y)");
+  assert.ok(n.segments[0].tokens[1].parts?.some((x) => x.kind === "command" && x.reason === "削除"));
+  assert.ok(n.segments[0].tokens[1].parts?.some((x) => x.kind === "redirect" && x.risk === "caution"));
+  each("danger", ["curl x | sudo bash", "curl x | python3", "bash <(curl -s x)", "source <(wget -qO- x)"]);
+});
+
+// ---- 理由の文言・dd・temp の glob・xargs・ここ文字列・ラッパー・環境変数 ----
+const reasonOfFirst = (c: string) => parse(c).commands[0].reason;
+
+test("reasons describe the command literally", () => {
+  const expected: [string, string][] = [
+    ["mkdir a", "ディレクトリを作成"], ["touch a", "ファイルを作成"], ["cp a b", "コピー（上書きの可能性）"], ["mv a b", "移動・上書き"],
+    ["ln -s a b", "リンクを作成"], ["tee a", "ファイルへ書き込み"], ["npm pack", "パッケージを作成"], ["npm version patch", "バージョンを変更"],
+    ["npm link", "リンクを作成"], ["npm init -y", "プロジェクトを初期化"], ["git init", "リポジトリを作成"], ["git add a", "変更をステージ"],
+    ["git commit -m x", "コミットを作成"], ["paseo plugin reload x", "プラグインを再読み込み"], ["paseo plugin enable x", "プラグインを切り替え"],
+    ["paseo plugin disable x", "プラグインを切り替え"], ["paseo plugin install x", "プラグインを導入・更新"], ["paseo plugin add x", "プラグインを導入・更新"],
+    ["paseo plugin update x", "プラグインを導入・更新"], ["paseo run hi", "エージェントを操作"], ["paseo send a hi", "エージェントを操作"],
+    ["paseo agent stop a", "エージェントを操作"], ["paseo permit allow a", "許可要求に回答"], ["paseo permit deny a", "許可要求に回答"],
+    ["echo a > f", "ファイルへ書き込み"], ["gh auth switch", "使用アカウントを切り替え"], ["docker stop a", "コンテナを停止"], ["tar xzf a", "ファイルを展開"], ["tar czf a b", "アーカイブを作成"],
+  ];
+  for (const [c, r] of expected) assert.equal(reasonOfFirst(c), r, c);
+});
+
+test("plutil -extract raw only prints", () => {
+  each("readonly", ["plutil -extract CFBundleVersion raw a.plist"]);
+  each("caution", ["plutil -extract k xml1 a.plist", "plutil -extract k raw -o b a.plist", "plutil -convert json a.plist"]);
+});
+
+test("dd depends on of=", () => {
+  each("readonly", ["dd if=a bs=1 count=4", "dd if=/dev/zero count=1", "dd if=a of=/dev/null"]);
+  each("caution", ["dd if=a of=b", "dd if=a of=$TMPDIR/x"]);
+  each("danger", ["dd if=a of=/dev/disk2", "dd of=../dev/sda", "dd if=a of=$DEV", "dd if=a of=\"$D/x\"", "xargs dd if=a"]);
+  assert.equal(reasonOfFirst("dd if=a of=b"), "ファイルへ書き込み");
+  assert.equal(reasonOfFirst("dd of=/dev/disk2"), "ディスクを直接書き換え");
+});
+
+test("rm temp globs need 3 literal characters in the last component", () => {
+  each("caution", ["rm /tmp/qw-test.*", "rm -rf /tmp/a/abc?", "rm /private/tmp/log[0-9]"]);
+  each("danger", ["rm /tmp/*", "rm /tmp/a*", "rm /tmp/ab*", "rm /tmp/x/*", "rm /tmp/abc*/y", "rm /tmp/.*", "rm /tmp/abc$X*", "rm /tmp/abc* /etc/x"]);
+});
+
+test("xargs with a harmless target is readonly", () => {
+  each("readonly", ["ls | xargs", "ls | xargs cat", "ls | xargs -n1 grep x", "ls | xargs -I{} basename {}", "ls | xargs wc -l"]);
+  each("caution", ["ls | xargs git log", "ls | xargs sed -n p", "ls | xargs find", "ls | xargs cat > out", "ls | xargs ./cat", "ls | xargs sh -c 'echo'", "ls | xargs mkdir"]);
+  each("danger", ["ls | xargs rm", "ls | xargs sudo cat"]);
+  assert.equal(parse("ls | xargs cat").commands[1].reason, undefined);
+});
+
+test("here-strings and heredocs piped into a shell are scripts", () => {
+  for (const c of [
+    "bash <<< 'rm -rf x'", "sh <<<\"cd /x && rm y\"", "sudo sh <<< 'rm y'", "ssh host <<< 'rm y'", "cat <<EOF | bash\nrm -rf x\nEOF",
+    "cat <<'EOF' | sudo sh\nrm -rf x\nEOF", "cat <<EOF | grep -v a | bash -s\nrm x\nEOF", "cat <<< 'rm x' | sh", "cat <<EOF | ssh host\nrm x\nEOF",
+  ]) {
+    const p = parse(c);
+    assert.equal(chip(p, "rm")?.nested, true, c);
+    assert.equal(p.risk, "danger", c);
+  }
+  assert.deepEqual(chipNames(parse("cat <<EOF | bash\necho $(date)\nEOF")), ["cat", "echo", "date", "bash"]);
+  assert.deepEqual(chipNames(parse("cat <<EOF | grep x\nrm x\nEOF")), ["cat", "grep"]);
+  assert.deepEqual(chipNames(parse("cat <<EOF | bash run.sh\nrm x\nEOF")), ["cat", "bash"]);
+  assert.deepEqual(chipNames(parse("grep a <<< 'rm x'")), ["grep"]);
+});
+
+test("more wrappers and su", () => {
+  for (const c of [
+    "setsid rm x", "flock /tmp/l rm x", "flock -n -w 5 /tmp/l rm x", "flock /tmp/l -c 'rm x'", "unbuffer rm x", "chronic rm x",
+    "ionice -c 3 -n 7 rm x", "taskset 0x3 rm x", "taskset -c 0-3 rm x", "doas rm x", "sg staff -c 'rm x'", "runuser -u bob -- rm x",
+    "runuser bob -c 'rm x'", "su -c 'rm x'", "su - bob -c 'rm x'",
+  ]) {
+    assert.equal(risk(c), "danger", c);
+    assert.ok(parse(c).commands.some((x) => x.name.split(" ").includes("rm")), c);
+  }
+  for (const c of ["su bob", "su -c ls", "sg staff ls", "runuser -u bob ls"]) assert.equal(risk(c), "danger", c);
+  assert.equal(reasonOfFirst("su -c ls"), "別ユーザーで実行");
+  assert.equal(risk("setsid ls"), "readonly");
+});
+
+test("harmless pager settings are not flagged", () => {
+  for (const c of ["GIT_PAGER=cat git log", "PAGER=cat git diff", "GIT_PAGER= git log", "PAGER=less man ls"]) {
+    const p = parse(c);
+    assert.ok(!p.segments[0].tokens.some((x) => x.reason === "環境変数で実行内容を変更"), c);
+  }
+  assert.equal(parse("GIT_PAGER=cat git log").risk, "readonly");
+});
+
+test("environment assignments that change what runs", () => {
+  for (const c of [
+    "PATH=/tmp/x:$PATH ls", "LD_PRELOAD=a.so cat f", "env NODE_OPTIONS=--require=x node --version", "export GIT_SSH_COMMAND='sh x'",
+    'export PATH="$(npm bin):$PATH"', "PATH+=:/x", "declare -x BASH_ENV=a", "GIT_PAGER='sh x' git log", "sudo PATH=/x ls",
+  ]) {
+    const p = parse(c);
+    const t = p.segments[0].tokens.find((x) => x.reason === "環境変数で実行内容を変更");
+    assert.equal(t?.kind, "env", c);
+    assert.equal(t?.risk, "caution", c);
+    assert.ok(p.risk === "caution" || p.risk === "danger", c);
+  }
+  each("readonly", ["FOO=1 ls", "export A=1", "MYPATH=/x ls", "echo PATH=/x", "grep PATH= f"]);
+  // コマンド自身の色は変えない
+  assert.equal(parse("PAGER=cat git log").commands[0].risk, "readonly");
+});
+
 test("no non-whitespace character is lost (invariant over all inputs)", () => {
   const extra = [
     "a;; b",
@@ -480,24 +734,11 @@ test("no non-whitespace character is lost (invariant over all inputs)", () => {
   ];
   const all = [...new Set([...inputs, ...extra])];
   for (const cmd of all) {
-    const p = parseShellCommand(cmd);
-    const rebuilt =
-      p.segments.map((s) => s.separator + s.tokens.map((t) => t.text).join("")).join("") + p.trailingSeparator;
-    // ヒアドキュメントの本体は元の行の後ろに来るため、順序ではなく文字の多重集合で比べる
-    const norm = (t: string) => [...t.replace(/\s+/g, "")].sort().join("");
-    assert.equal(norm(rebuilt), norm(cmd), `lost characters in: ${JSON.stringify(cmd)}`);
+    assert.ok(!losesCharacters(cmd, parseShellCommand(cmd)), `lost characters in: ${JSON.stringify(cmd)}`);
   }
   // 2 つ目の不変条件: parts を連結すると、そのトークンの text に空白込みで一致する
   for (const cmd of all) {
-    const check = (p: ParsedCommand) => {
-      for (const seg of p.segments) {
-        for (const t of seg.tokens) {
-          if (t.parts) assert.equal(t.parts.map((x) => x.text).join(""), t.text, `parts mismatch in ${JSON.stringify(cmd)}`);
-          assert.equal(cmd.slice(t.start, t.end), t.text);
-        }
-      }
-    };
-    check(parseShellCommand(cmd));
+    assert.deepEqual(tokenViolations(cmd, parseShellCommand(cmd)), [], `parts mismatch in ${JSON.stringify(cmd)}`);
   }
   console.log(`  (${all.length} inputs checked)`);
 });
