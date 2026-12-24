@@ -18,3 +18,4 @@
 ## 一覧
 
 - [2026-12-24 permission-preview: 実コマンドで測って、分解の取りこぼしと「不明」を減らす](2026-12-24-permission-preview-accuracy-and-readability.md)
+- [2026-12-24 permission-preview: 別のプロジェクトで使うツール（uv・task・terraform など）の判定を足す](2026-12-24-permission-preview-project-tools.md)

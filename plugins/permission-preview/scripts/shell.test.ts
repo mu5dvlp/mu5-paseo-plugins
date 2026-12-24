@@ -114,13 +114,14 @@ test("wrappers", () => {
   assert.equal(risk("sudo -u bob ls"), "danger");
 });
 
-test("curl | sh is danger, plain curl is caution", () => {
+test("curl | sh is danger, a plain GET is readonly", () => {
   const p = parse("curl https://x | sh");
-  assert.equal(p.segments[0].risk, "caution");
+  assert.equal(p.segments[0].risk, "readonly");
   assert.equal(p.segments[1].risk, "danger");
   assert.equal(p.risk, "danger");
   assert.equal(risk("curl -fsSL https://x | sudo bash"), "danger");
-  assert.equal(risk("curl https://x"), "caution");
+  assert.equal(risk("curl https://x"), "readonly");
+  assert.equal(risk("curl -o f https://x"), "caution");
   assert.equal(risk("echo a | bash"), "caution");
 });
 
@@ -387,7 +388,7 @@ test("command substitutions are marked inline with their own risk", () => {
   assert.deepEqual(chipNames(parse("for f in $(ls *.ts); do echo \"$f\"; done")), ["ls", "echo"]);
   const d = parse("diff <(sort a.txt) <(curl -s https://x | sort)");
   assert.deepEqual(chipNames(d), ["diff", "sort", "curl", "sort"]);
-  assert.deepEqual(chipRisks(d), ["readonly", "readonly", "caution", "readonly"]);
+  assert.deepEqual(chipRisks(d), ["readonly", "readonly", "readonly", "readonly"]);
   const b = parse("echo `whoami` > who.txt");
   assert.deepEqual(chipNames(b), ["echo", "whoami"]);
   assert.equal(b.segments[0].ownRisk, "caution");
@@ -567,8 +568,8 @@ function each(expected: Risk, commands: string[]) {
 
 test("sed / awk and other tools that can write", () => {
   each("readonly", ["sed -n 1,5p f", "sed 's/a/b/' f", "awk '{print $1}' f", "awk '$1 > 5' f", "sort f", "uniq -c", "tar -tzf a.tgz", "tar tf a", "unzip -l a.zip", "sips -g pixelWidth a.png", "plutil -p a", "defaults read x", "brew list", "pip3 freeze", "kill -0 1", "tsc --noEmit", "node --version", "python3 -V"]);
-  each("caution", ["sed -i '' s/a/b/ f", "sed --in-place=.bak s/a/b/ f", "sed -n 'w out' f", "sed 's/a/b/w out' f", "awk 'BEGIN{system(\"rm x\")}'", "awk '{print | \"sh\"}'", "awk '{print > \"f\"}'", "awk '{print > f}'", "sort -o f f", "uniq a b", "tar xzf a", "tar -czf a b", "unzip a", "defaults write x y 1", "tsc", "tsc -b --noEmit", "chmod +x a", "node x.js", "./run.sh", "scripts/test.sh", "./cat x", "make", "git -c core.pager=x log", "curl -d a https://x"]);
-  each("danger", ["brew uninstall x", "pip uninstall x", "defaults delete x", "launchctl bootout x", "diskutil eraseDisk a b c", "shutdown -h now", "crontab -r", "chmod 777 a", "dd if=a of=/dev/disk3", "rsync -a --delete a b"]);
+  each("caution", ["chmod 777 a", "sed -i '' s/a/b/ f", "sed --in-place=.bak s/a/b/ f", "sed -n 'w out' f", "sed 's/a/b/w out' f", "awk 'BEGIN{system(\"rm x\")}'", "awk '{print | \"sh\"}'", "awk '{print > \"f\"}'", "awk '{print > f}'", "sort -o f f", "uniq a b", "tar xzf a", "tar -czf a b", "unzip a", "defaults write x y 1", "tsc", "tsc -b --noEmit", "chmod +x a", "node x.js", "./run.sh", "scripts/test.sh", "./cat x", "make", "git -c core.pager=x log", "curl -d a https://x"]);
+  each("danger", ["brew uninstall x", "pip uninstall x", "defaults delete x", "launchctl bootout x", "diskutil eraseDisk a b c", "shutdown -h now", "crontab -r", "chmod -R 777 a", "dd if=a of=/dev/disk3", "rsync -a --delete a b"]);
 });
 
 test("rm is only downgraded for literal temp paths", () => {
@@ -594,7 +595,7 @@ test("flags placed where they are easy to miss", () => {
 
 test("reasons are attached to commands, chips and writing redirects", () => {
   const p = parse("cat a > b 2>&1 >/dev/null; rm -rf x; git push -f; curl x | sh");
-  assert.deepEqual(p.commands.map((c) => c.reason), ["ファイルへ書き込み", "削除", "強制 push", "ダウンロード", "ダウンロードして実行"]);
+  assert.deepEqual(p.commands.map((c) => c.reason), ["ファイルへ書き込み", "削除", "強制 push", undefined, "ダウンロードして実行"]);
   const r = p.segments[0].tokens.filter((t) => t.kind === "redirect");
   assert.deepEqual(r.map((t) => [t.risk, t.reason]), [["caution", "ファイルへ書き込み"], [undefined, undefined], [undefined, undefined]]);
   assert.equal(p.segments[1].tokens[0].reason, "削除");
@@ -756,6 +757,136 @@ function apply(state: { list: readonly PendingShellPermission[]; resolved: Set<s
   }
   return a;
 }
+
+const verdicts = (level: Risk, cmds: string[]) => {
+  for (const c of cmds) assert.equal(risk(c), level, c);
+};
+const reasonsOf = (cmd: string) => parse(cmd).commands.map((c) => [c.name, c.risk, c.reason]);
+
+test("runners take the risk of the command they run", () => {
+  assert.deepEqual(reasonsOf("uv run --with x -p 3.12 --no-sync rm -r out"), [["uv", "readonly", undefined], ["rm", "danger", "削除"]]);
+  assert.deepEqual(reasonsOf("uv run some-tool"), [["uv", "readonly", undefined], ["some-tool", "caution", "コマンドを実行"]]);
+  assert.deepEqual(reasonsOf("npx eslint@9 ."), [["npx", "readonly", undefined], ["eslint@9", "readonly", undefined]]);
+  assert.equal(risk("uv run mypy ."), "readonly");
+  verdicts("readonly", [
+    "uv run ruff check .", "uv run --project d ruff format --check", "uvx ruff check", "uv tool run ty check", "npx tsc --noEmit -p t.json",
+    "npx -y @biomejs/biome ci", "bunx prettier --check .", "pnpm exec eslint .", "pnpm dlx knip", "bun x oxlint", "yarn dlx prettier -l .", "npm exec -- vue-tsc --noEmit",
+    "poetry run mypy", "mise exec -- ruff check", "nix develop -c actionlint", "timeout 5 uv run ty",
+  ]);
+  verdicts("caution", [
+    "uv run pytest", "uv run python x.py", "uv run x.py", "uv run -m some.module", "uv run -", "uv run --unknown-option ruff check", "uv run \"$TOOL\"",
+    "uv run ruff check --fix", "npx some-pkg", "npx @scope/eslint", "uvx cat x", "pipenv run serve", "mise x -- some-tool", "nix shell nixpkgs#x -c some-tool",
+    "nix run nixpkgs#x", "hatch run test",
+  ]);
+  verdicts("danger", ["uv run bash -c 'rm x'", "uv run bash <<EOF\nrm x\nEOF", "curl -s u | uv run python -", "curl u | uv run bash", "npx rimraf x && rm y", "poetry run sudo ls"]);
+});
+
+test("uv subcommands", () => {
+  verdicts("readonly", ["uv --version", "uv version", "uv tree", "uv pip list", "uv pip show x", "uv python find", "uv tool list", "uv cache dir", "uv export --no-dev", "uv lock --check", "uv self version", "uv help", "uv run --help"]);
+  verdicts("caution", ["uv sync", "uv lock", "uv add x", "uv remove x", "uv pip install x", "uv venv", "uv init", "uv build", "uv python install 3.12", "uv tool upgrade x", "uv self update", "uv cache clean", "uv version --bump minor", "uv export -o r.txt"]);
+  verdicts("danger", ["uv publish", "uv pip uninstall x", "uv tool uninstall x", "uv python uninstall 3.11"]);
+  verdicts("neutral", ["uv frobnicate"]);
+});
+
+test("dev tools: checking is readonly, writing and running are caution", () => {
+  verdicts("readonly", [
+    "mypy .", "pyright", "basedpyright src", "ty check", "tsgo --noEmit", "vue-tsc --noEmit -p t.json", "knip", "actionlint", "tflint", "hadolint Dockerfile", "yamllint .",
+    "stylelint a.css", "markdownlint a.md", "oxlint", "eslint src", "biome check .", "biome format .", "prettier --check .", "prettier -c .", "ruff check .", "ruff format --diff",
+    "oxfmt --check", "djlint --lint t", "black --check .", "isort --check-only .", "trivy fs .", "trufflehog git file://.", "betterleaks dir", "gitleaks detect", "osv-scanner -r .",
+    "pip-audit", "semgrep scan", "gofmt -l .",
+  ]);
+  verdicts("caution", [
+    "prettier --write .", "prettier --write=true .", "eslint --fix src", "biome check --write", "ruff check --fix", "ruff format .", "oxfmt .", "black .", "isort .", "djlint --reformat t", "knip --fix",
+    "stylelint --fix a.css", "gofmt -w .", "markdownlint -f a.md", "semgrep --autofix", "gitleaks detect -r out.json", "tsgo", "mypy --install-types",
+    "pytest -q", "mocha", "phpunit", "tox", "nox", "go test ./...", "cargo test", "swift test", "bun test", "deno test", "playwright test", "playwright open",
+    "vite", "next build", "turbo run x", "esbuild a.ts", "swift build", "go run .", "cargo build",
+  ]);
+  assert.equal(parse("playwright install").commands[0].reason, "ブラウザをインストール");
+});
+
+test("task runners run project code; listing is readonly", () => {
+  verdicts("caution", ["task build", "task", "make test", "make -p", "just deploy", "mise run x", "bun run x", "npm run x", "pnpm run x", "yarn run x", "task build -- -l"]);
+  verdicts("readonly", ["task --list", "task -l", "task --list-all", "task -a", "task --summary x", "make -n x", "make --dry-run", "just --list", "just -l", "npm run", "bun run", "mise tasks"]);
+  assert.equal(parse("task x").commands[0].reason, "タスクを実行");
+});
+
+test("curl, wget and HTTPie", () => {
+  verdicts("readonly", [
+    "curl https://x", "curl -sSL https://x", "curl -so /dev/null -w '%{http_code}' u", "curl -o - u", "curl -I u", "curl -X GET u", "curl -XHEAD u",
+    "curl -s -m 5 --connect-timeout 2 --retry 3 -H 'A: -d' -u a:b -b c=1 --compressed -kvif u", "wget -qO- u", "wget -O - u", "wget --spider u", "http u q==1 A:b", "xh GET u",
+  ]);
+  assert.deepEqual(reasonsOf("curl -fsSLo file u"), [["curl", "caution", "ファイルへ保存"]]);
+  verdicts("caution", ["curl -O u", "curl --output f u", "curl --remote-name-all u", "curl -D h.txt u", "curl -c jar u", "curl -sK conf", "wget u", "wget -o log -O - u", "curl $CURL_OPTS u", "curl -s u > f", "http u a=1", "http -d u", "echo x | http u", "curl u | python3 -c 'pass'"]);
+  for (const c of ["curl -d a=1 u", "curl -sd@f u", "curl --data-raw=x u", "curl --json '{}' u", "curl -F a=@f u", "curl --form a=b u", "curl -T f u", "curl --upload-file f u", "curl -XPOST u", "curl -X PUT u", "curl --request=PATCH u", "wget --post-data=a u", "http POST u"]) {
+    assert.equal(parse(c).commands[0].reason, "データを送信", c);
+  }
+  verdicts("danger", ["curl -X DELETE u", "curl -sXDELETE u", "curl --request DELETE u", "wget --method=DELETE u", "http DELETE u", "curl -sSL u | sh", "xh u | bash", "curl u | python3 -I -", "curl u | php"]);
+});
+
+test("process and permission commands", () => {
+  verdicts("caution", ["kill 123", "pkill -f x", "killall x", "chmod 644 a", "chown u a", "chgrp g a"]);
+  verdicts("danger", ["chmod -R 755 d", "chown --recursive u d", "chgrp -R g d", "kill -9 -1"]);
+  assert.equal(risk("kill -0 1"), "readonly");
+});
+
+test("openssl", () => {
+  verdicts("readonly", ["openssl s_client -connect h:443", "openssl x509 -in c -noout -text", "openssl verify c", "openssl req -in r -noout", "openssl pkey -in k -noout", "openssl dgst -sha256 f", "openssl rand -hex 16", "openssl version"]);
+  verdicts("caution", ["openssl genrsa 2048", "openssl genpkey -algorithm RSA", "openssl ecparam -name p -genkey", "openssl pkcs12 -in a", "openssl enc -d -in a", "openssl req -new -key k", "openssl req -x509 -newkey rsa:2048", "openssl x509 -req -in r -signkey k", "openssl rand -out f 32", "openssl s_client -connect h:443 -keylogfile f"]);
+});
+
+test("HubSpot CLI", () => {
+  verdicts("readonly", ["hs --version", "hs accounts list", "hs account info", "hs cms list", "hs cms ls d", "hs list", "hs logs f", "hs project logs", "hs api /a/b", "hs api /a -X GET -a n", "hs cms upload --help"]);
+  verdicts("caution", ["hs cms fetch a b", "hs fetch a", "hs cms upload a b", "hs filemanager upload a b", "hs watch a b", "hs project deploy", "hs auth", "hs accounts use x", "hs api /a -X POST", "hs api /a --data '{}'", "hs api /a --method=patch"]);
+  verdicts("danger", ["hs cms delete p", "hs remove p", "hs filemanager delete p", "hs hubdb clear 1", "hs project delete", "hs secrets delete x", "hs sandbox delete", "hs api /a -X DELETE"]);
+  verdicts("neutral", ["hs frobnicate"]);
+});
+
+test("lftp scripts are read with the lftp table", () => {
+  const p = parse('lftp -u u,p -e "set ssl:verify-certificate no; ls; rm -r /tmp/abc; bye" host');
+  assert.deepEqual(p.commands.map((c) => [c.name, c.risk, c.nested]), [["lftp", "readonly", false], ["set", "readonly", true], ["ls", "readonly", true], ["rm", "danger", true], ["bye", "readonly", true]]);
+  assert.equal(p.commands[3].reason, "FTP サーバー上のファイルを削除");
+  assert.equal(p.risk, "danger");
+  assert.equal(p.segments[0].tokens.find((t) => t.parts)?.parts?.filter((x) => x.kind === "command").length, 4);
+  verdicts("readonly", ["lftp -e 'cd a && cls -l; find . | head; quit' h", "lftp -c 'open -u a,b h; du -s; exit'", "lftp --version"]);
+  verdicts("caution", ["lftp host", "lftp -e \"set a b; $(gen) bye\" h", "lftp -e 'put f; quit' h", "lftp -e 'mput *' h", "lftp -e 'mirror -R a b' h", "lftp -e 'mirror a b' h", "lftp -e 'get f' h", "lftp -e 'mkdir d; mv a b; chmod 600 a; quote x' h", "lftp -e '!ls' h", "lftp -e 'local ls' h", "lftp -e 'frobnicate' h", "lftp -e \"$SCRIPT\" h", "lftp -f s", "sftp h", "ftp h"]);
+  verdicts("danger", ["lftp -e 'mrm *' h", "lftp -e 'rmdir d' h", "lftp -e 'glob -a rm x*' h", "lftp -e 'mirror -R --delete a b' h", "lftp -e 'mirror -Re a b' h", "lftp -e 'mirror --delete a b' h", "lftp -e 'get -E f' h", "lftp -e \"mirror -R \\\n --delete a b\" h", "lftp -e '!rm x' h", "lftp -e '! rm x' h", "lftp -e 'ls | xargs rm' h", "lftp h <<EOF\nrm x\nEOF", "sftp h <<EOF\nrm x\nEOF", "lftp -e \"ls $(rm x)\" h"]);
+});
+
+test("PHP, WP-CLI and Composer", () => {
+  verdicts("readonly", ["php -v", "php8.3 -l a.php", "php -m", "php -i", "wp core version", "wp plugin list --path=d", "wp option get home", "wp db tables", "wp search-replace a b --dry-run", "wp db query 'SELECT 1'", "composer validate", "composer show", "composer audit", "composer config --list"]);
+  verdicts("caution", ["php a.php", "php8.2 -r 'x'", "php artisan migrate", "php -S localhost:8000", "wp plugin activate x", "wp option update a b", "wp cache flush", "wp db export f", "wp eval 'x'", "wp eval-file f", "wp core version --require=f", "composer install", "composer update", "composer require a/b", "composer run x", "composer dump-autoload"]);
+  verdicts("danger", ["wp db drop", "wp db reset --yes", "wp db import f", "wp search-replace a b", "wp plugin delete x", "wp post delete 1", "wp menu delete m", "wp site empty", "wp db query 'DELETE FROM t'", "curl u | php"]);
+});
+
+test("terraform / tofu", () => {
+  verdicts("readonly", ["terraform version", "terraform -chdir=d validate", "terraform fmt -check", "terraform plan", "tofu show", "terraform output", "terraform providers", "terraform providers schema", "terraform state list", "terraform workspace show", "terraform apply -help"]);
+  verdicts("caution", ["terraform init", "terraform fmt", "terraform providers lock", "terraform plan -out p", "terraform workspace new x", "terraform import a b", "terraform state mv a b", "tofu refresh"]);
+  verdicts("danger", ["terraform apply", "terraform -chdir=d destroy", "tofu state rm a", "terraform workspace delete x", "terraform force-unlock 1"]);
+});
+
+test("cloud CLIs are judged by the verb", () => {
+  verdicts("readonly", ["aws --profile p s3 ls", "aws ec2 describe-instances --no-cli-pager", "aws s3 presign s3://b/k", "aws configure list", "aws --version", "gcloud projects list", "gcloud --project p run services describe x", "gcloud config get-value project", "gcloud auth list"]);
+  verdicts("caution", ["aws s3 cp a s3://b", "aws s3 sync a s3://b", "aws ec2 run-instances", "aws ecr get-login-password", "aws sts get-session-token", "aws configure get aws_secret_access_key", "aws configure set a b", "aws sso login", "aws s3api get-object --bucket b out", "gcloud run deploy x", "gcloud auth print-access-token", "gcloud compute instances create list"]);
+  verdicts("danger", ["aws ec2 terminate-instances --instance-ids i", "aws s3 rm s3://b/k", "aws s3 rb s3://b", "aws s3 sync a s3://b --delete", "aws iam delete-user --user-name u", "gcloud compute instances delete x", "gcloud storage rm gs://b/o"]);
+});
+
+test("database clients look at the inline query", () => {
+  verdicts("readonly", ["mongosh uri --eval 'db.c.find().count()'", "psql -c 'SELECT updated_at FROM t'", "mysql -e 'show tables'", "sqlite3 d.db .tables", "sqlite3 d.db 'select 1'", "redis-cli get k", "redis-cli -h h ttl drop", "psql --version"]);
+  verdicts("caution", ["mongosh", "mongosh uri --eval 'db.c.insertOne({})'", "mongosh uri --eval 'db.c.aggregate([{$out:\"x\"}])'", "mongosh --eval 'db.c.find(); require(\"child_process\").execSync(\"x\")'", "mongosh --eval 'db.c.find(); fs.unlinkSync(\"x\")'", "psql -c 'UPDATE t SET a=1'", "psql -f s.sql", "psql -c 'select 1' -o out", "mysql -e \"$Q\"", "sqlite3 d.db '.output f' 'select 1'", "redis-cli set k v", "mongodump", "pg_dump d", "mysqldump d"]);
+  verdicts("danger", ["mongosh uri --eval 'db.c.deleteMany({})'", "mongo --eval 'db.dropDatabase()'", "psql -c 'DROP TABLE t'", "mariadb -e 'truncate t'", "redis-cli flushall", "redis-cli del k", "mongorestore d", "pg_restore -d x f", "psql <<EOF\ndelete from t;\nEOF", "echo y && sqlite3 d.db 'DELETE FROM t'"]);
+});
+
+test("python options and modules", () => {
+  verdicts("readonly", ["python -V", "python3.12 --version", "python3 -I -m json.tool a.json", "python3 -m sysconfig", "python3 -Im mypy .", "python3 -X dev -W ignore -m ruff check"]);
+  verdicts("caution", ["python3 -I -c 'x'", "python -u a.py", "python3 -m json.tool a b", "python3 -m venv .v", "python3 -m http.server", "python3 -m pip install x", "python -I -m pytest", "python3 -m other", "python3 -"]);
+  verdicts("danger", ["python3 -I -m pip uninstall x"]);
+});
+
+test("other tools from the list", () => {
+  verdicts("readonly", ["sysctl -n hw.ncpu", "dmesg", "free -h", "vm_stat", "whois x.com", "nc -z h 1", "nc -vz -w 3 h 1", "scutil --dns", "dscacheutil -q host -a name x", "xattr -l f", "codesign -dv a", "xcode-select -p", "mount", "ffprobe f", "gifsicle --info a.gif", "pdftotext a.pdf -", "egrep x f", "log show --last 1m", "diskutil apfs list", "docker events", "docker desktop status", "docker compose version", "brew --cache", "git merge-tree a b", "git archive HEAD", "mise ls", "go env", "nix flake metadata", "iconv -f a -t b x", "pandoc a.md"]);
+  verdicts("caution", ["sysctl -w a=1", "nc h 80", "nc -l 80", "dscacheutil -flushcache", "xattr -cr d", "codesign -s id a", "ffmpeg -i a b", "pdftotext a.pdf", "pandoc a.md -o a.html", "iconv -o y x", "mkfifo p", "install a b", "git write-tree", "git read-tree HEAD", "git archive -o a.tar HEAD", "gh auth token", "brew cleanup", "mise install", "go mod tidy", "nix build", "docker desktop restart", "umount d", "diskutil eject disk2"]);
+  verdicts("danger", ["useradd u", "passwd u", "log erase --all", "git read-tree --reset -u HEAD"]);
+});
 
 test("pendingStore: requested then resolved removes it", () => {
   const st = { list: [] as readonly PendingShellPermission[], resolved: new Set<string>() };

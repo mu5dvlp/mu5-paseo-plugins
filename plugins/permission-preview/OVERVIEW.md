@@ -9,6 +9,7 @@ The built-in card shows the command as one long line, such as `cat aaa && echo "
 - One row per command. Only `&&`, `||`, `|` and `|&` are drawn in front of a row; `;` and newlines are implied by the row break, and `&` is shown at the end of the row it applies to, labeled 「バックグラウンド」. Wrapped arguments are aligned under the arguments.
 - A short reason label, when one is known, right after the row (below it on narrow screens).
 - When the verdict is “unknown”, unknown command names in the rows also end with `?`.
+- Runners such as `uv run`, `npx` and `pnpm exec` take the color of the command they run: `uv run mypy` is read-only, `uv run pytest` is changing. A plain `curl` GET is read-only; saving or sending data is changing; `-X DELETE`, `terraform apply` and `aws s3 rm` are destructive. The commands inside `lftp -e` are read as FTP commands, and database clients are judged by the query on the command line.
 - Commands inside `$( ... )`, backticks, `<( ... )`, `bash -c '...'` and `eval '...'` are colored in place. Function bodies, `{ ... }` groups and `( ... )` subshells are shown as indented rows.
 - Nothing is hidden from the command, with one exception: a heredoc body longer than 12 lines shows the first 10 lines and the last line, and counts the omitted lines. Lines that run a command are never omitted, and a body fed to a shell is shown in full. A script fed to another interpreter such as `python3` or `node` is not analyzed; beyond 40 lines it shows the first 38 and the last.
 - The working directory is shown only when it differs from the agent's.

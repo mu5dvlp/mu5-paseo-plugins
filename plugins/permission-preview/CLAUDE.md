@@ -50,7 +50,17 @@
   - 引用符なしの区切りでは `$( )`（と `${ }` の中のもの）とバッククォートだけが生きる。引用符はただの文字、`<(` `>(` は置換ではない、`\$(` はエスケープ。引用符付きの区切りは走査しない。
   - `sh|bash|zsh|dash [-s]`（スクリプトファイルも `-c` も無い）と `ssh host` に渡す本体は、引用符の有無によらずシェルのスクリプトとして読む。`<<<` の文字列と、`cat <<EOF | sh` のようにパイプの後段がシェルのとき（`sudo sh` なども）の前の行の本体も同じ。
 - **スクリプト文字列**: `sh -c`、`eval`、`ssh host '...'`、`trap`、`env -S`、`watch '...'`、`git submodule foreach` の文字列は、外側のシェルが外すエスケープを外して解析し、`Part` は元の文字列の切り出しに戻す（`parseScript`）。
-- **引数で指定されたコマンド**: `find -exec|-execdir|-ok`、`fd -x`、`ssh`、`docker exec|run`（`--entrypoint` も）、`kubectl exec --`、`npx|bunx|uvx|pnpm dlx` のパッケージ名、`npm exec` は、中のコマンド語を `command` にして自分のリスクを付ける。チップは `nested`、`via: "arg"`。
+- **引数で指定されたコマンド**: `find -exec|-execdir|-ok`、`fd -x`、`ssh`、`docker exec|run`（`--entrypoint` も）、`kubectl exec --`、下のランナーの対象は、中のコマンド語を `command` にして自分のリスクを付ける。チップは `nested`、`via: "arg"`。
+- **ランナー**（`runTarget`）: 対象を読めたらランナー自身は readonly で、行は対象のリスクになる。`WRAPPERS` には入れない（コマンド名を連結しない）。
+  - パッケージを実行するもの（`npx` `bunx` `uvx` `uv tool run` `bun x` `pnpm dlx|exec` `yarn dlx|exec` `npm exec`）: 対象が `DEV_TOOLS` か python ならその規則の判定。それ以外は「パッケージを実行」の caution 以上。`@scope/x` は `SCOPED_TOOLS` にあるものだけツールとして読む。
+  - プロジェクトのコマンドを実行するもの（`uv run` `poetry|pipenv|hatch|pdm|rye run` `mise exec|x --` `nix develop|shell -c`）: 対象が不明なら「コマンドを実行」の caution。`.py` は caution 以上。`uv run` は `-m` を python の規則で読み、値を取るオプション（`UV_RUN_VALUES`）にもフラグ（`UV_RUN_FLAGS`）にも無いオプションがあれば、対象の位置が怪しいのでランナーを caution にする。`uv run` が行う依存の同期は判定に含めない。
+  - 対象の名前と引数は `Segment.runs` に持ち、`curl ... | uv run python -` を「ダウンロードして実行」と判定するのに使う。
+- **lftp のスクリプト**: `lftp -e|-c` の文字列と、`lftp` / `sftp` / `ftp` に渡すヒアドキュメントは、同じ字句解析で分けたうえで、コマンド語を `LFTP_ROWS` / `lftpRule` で判定する（`Dialect`）。シェルの表は使わないので、lftp の `rm` に一時ディレクトリの引き下げは効かない。`!cmd` と `|` の後ろはローカルのシェルとして読む。表に無いコマンドは caution。`mirror` は `-R`（向き）と `--delete` / `-e`（削除）を見る。`lftp -e` 自身は、中身が読めれば readonly。文字列が変数だけのときや、コマンドの位置が `$( )` の行があるときは読めないので「FTP サーバーに接続」の caution。
+- **HTTP クライアント**（`curlRule` / `wgetRule` / `httpRule`）:
+  - `curl` は、本文を送らず、ファイルも書かなければ readonly（メソッド指定なしか GET / HEAD、出力は標準出力か `/dev/null`）。`-o ファイル` `-O` `-D` `-c` などは「ファイルへ保存」、`-d` `-F` `-T` `--json` `-X POST` などは「データを送信」、`-X DELETE` は danger、`-K` は「設定ファイルの内容で実行」。結合した短いオプション（`-so /dev/null` `-XPOST`）も読む。`$CURL_OPTS` や配列の展開があれば caution。
+  - `wget` は既定でファイルに保存するので caution。`-O -` と `--spider` は readonly。
+  - `http` / `https` / `xh` は、データ項目・標準入力・GET / HEAD 以外のメソッドがあれば caution（DELETE は danger）。
+- **データベースのクライアント**（`databaseRule` / `queryRule` / `redisRule`）: 既定は「データベースを操作」の caution。コマンドラインの問い合わせ（`--eval` `-c` `-e`、`sqlite3` の後ろの引数）を大文字小文字を問わず語の単位で見て、削除の語があれば danger、書き込みの語があれば caution、読む語だけなら readonly。任意の処理やファイル操作につながる語（`runCommand` `require` `fs` `\!` `.output` `into` など。`mongosh --eval` は JavaScript なので、読む語があっても別のコードを実行しうる）、`$( )`、スクリプトファイルや出力先の指定があれば readonly にしない。ヒアドキュメント・`<<<` の中身は削除の語だけを見る。`redis-cli` はコマンド名で判定する。
 - **ラッパー**: `WRAPPERS` の表（値を取るオプション、コマンドの前の位置引数の数）。ラッパーと対象の両方を `command` にし、チップは 1 つ（`sudo rm`）。`time -p`、`coproc [NAME]`、`{rm,-rf,x}`（ブレース展開）も扱う。`command -v` は実行ではない。`su` `sg` `runuser` は「別ユーザーで実行」の danger で、`-c` の文字列（`flock -c` も）はスクリプトとして読む。
 - **`xargs`**: 対象が `XARGS_READONLY`（引数が増えても作用が変わらないもの）なら readonly、対象なし（echo）も readonly。それ以外は caution 以上。
 - コマンドの前の環境変数の代入は `env`。代入だけの行はコマンド名もチップも持たない。コマンド位置が `$(...)` そのものなら読めないので `neutral`。
@@ -79,7 +89,17 @@
 
 ### リスク表を直すとき
 
-`client/shell.ts` の先頭の表（`[リスク, 理由, 名前の並び]`）を直す。`COMMAND_ROWS`（サブコマンドの無いもの）、`GIT_ROWS` / `GH_ROWS` / `PASEO_ROWS` / `NPM_ROWS` / `DOCKER_ROWS` / `BREW_ROWS` / `PIP_ROWS`、`WRAPPERS` / `WRAPPER_RISK`。引数で変わるものは `gitRule` / `ghRule` / `rmRule` / `sedRule` / `awkRule` / `classify` にある。
+`client/shell.ts` の先頭の表（`[リスク, 理由, 名前の並び]`）を直す。`COMMAND_ROWS`（サブコマンドの無いもの）、`GIT_ROWS` / `GH_ROWS` / `PASEO_ROWS` / `NPM_ROWS` / `DOCKER_ROWS` / `BREW_ROWS` / `PIP_ROWS` / `UV_ROWS` / `HS_ROWS` / `TF_ROWS` / `WP_ROWS` / `COMPOSER_ROWS` / `GO_ROWS` / `MISE_ROWS` / `LFTP_ROWS`、`DEV_TOOLS`、`WRAPPERS` / `WRAPPER_RISK`。引数で変わるものは次の関数にある。
+
+| 関数 | 対象 |
+| --- | --- |
+| `toolRule` | 開発ツール（型検査・lint・整形・スキャナー・テスト・ビルド）。指摘するだけの形は readonly、書き換える形は caution |
+| `extraRule` | 言語・インフラ・OS のコマンド。タスクランナー（`task` `make` `just`）は中身を読めないので caution、一覧と空実行だけ readonly |
+| `pythonRule` / `phpRule` / `uvRule` / `hsRule` / `terraformRule` | それぞれのコマンド |
+| `awsRule` / `gcloudRule` | 動詞で判定する。参照は readonly、削除は danger、認証情報の表示とその他は caution |
+| `gitRule` / `ghRule` / `rmRule` / `sedRule` / `awkRule` / `classify` | git、gh、rm、sed、awk、その他 |
+
+`hs api` は `hs api --help`（CLI 8.6.0）の「既定は GET、`--data` があれば POST」に合わせ、GET だけ readonly。
 
 - 迷ったら重いほうにする。壊しうるものを `readonly` にしない。
 - `rm` / `rmdir` は、すべての対象が `/tmp/` `/private/tmp/` `/var/folders/` `$TMPDIR/` の下の書かれたとおりのパスのときだけ `caution`（`xargs` 経由は対象外）。glob は最後の要素で、最初の glob 文字の前に 3 文字以上あるときだけ。
@@ -100,6 +120,8 @@ mkdir -p /tmp/pp-eval/oracle && (cd /tmp/pp-eval/oracle && npm init -y && npm in
 # 3. 評価（text は標準出力、--out に report.json）
 npm run eval -- --corpus /tmp/pp-eval/corpus.jsonl --oracle /tmp/pp-eval/oracle --out /tmp/pp-eval/after
 ```
+
+表を直したら、コーパスとは別に、危険なはずのコマンドを自分で書いて判定を確かめる（`curl -X DELETE`、`uv run rm -rf x`、`lftp -e 'rm a'`、`mongosh --eval` の中の削除など）。コーパスには普段使う形しか出てこないので、危険なものを readonly にする誤りは評価だけでは見つからない（`docs/experiments/2026-12-24-permission-preview-project-tools.md`）。
 
 出るもの: コマンド名の一致、不変条件、`readonly` になった規則の一覧（壊すものが混ざっていないか目で確かめる）、理由ごとの danger / caution、`neutral` の残り。コーパスは取り出すたびに増えるので、変更の前後は同じファイルで比べる。一致率はコマンド名だけの指標で、リスクの正しさは測っていない。
 

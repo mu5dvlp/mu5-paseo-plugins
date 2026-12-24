@@ -30,17 +30,20 @@
 
 | 色 | 判定 | チップ | 例 |
 | --- | --- | --- | --- |
-| 赤 | 危険な操作あり | `! rm`（塗り） | `rm`, `sudo`, `su`, `git push --force`, `git reset --hard`, `git branch -d`, `docker rm`, `paseo plugin remove`, `npm publish`, `curl ... \| sh` |
-| 黄 | 書き換え・実行あり | 黄の枠 | `mv`, `cp`, `mkdir`, `git commit`, `npm install`, `npm run`, `node x.js`, `./run.sh`, `sed -i`, ファイルへのリダイレクト `>` |
-| 緑 | 読み取りのみ | 緑の薄い枠 | `cat`, `ls`, `grep`, `sed -n`, `git status`, `gh pr view`, `docker ps`, `npm view` |
-| 色なし | 不明なコマンドあり（安全とは表示しない） | `sqlite3 ?` | 表に無いコマンドやサブコマンド |
+| 赤 | 危険な操作あり | `! rm`（塗り） | `rm`, `sudo`, `su`, `git push --force`, `git reset --hard`, `git branch -d`, `docker rm`, `paseo plugin remove`, `npm publish`, `curl ... \| sh`, `curl -X DELETE`, `terraform apply`, `aws s3 rm` |
+| 黄 | 書き換え・実行あり | 黄の枠 | `mv`, `cp`, `mkdir`, `git commit`, `npm install`, `npm run`, `task build`, `uv sync`, `uv run pytest`, `curl -d`, `kill`, `chmod`, `node x.js`, `./run.sh`, `sed -i`, ファイルへのリダイレクト `>` |
+| 緑 | 読み取りのみ | 緑の薄い枠 | `cat`, `ls`, `grep`, `sed -n`, `git status`, `gh pr view`, `docker ps`, `npm view`, `curl https://…`, `uv run mypy`, `terraform plan`, `task --list` |
+| 色なし | 不明なコマンドあり（安全とは表示しない） | `foo ?` | 表に無いコマンドやサブコマンド |
 
 補足:
 
-- **スクリプトの実行は黄**。`node x.js`、`bash x.sh`、`./x`、`npm test`、`make` などは中身を読まないので注意にする。`--version` だけなら緑。`python -c` / `node -e` なども同じく黄。
+- **スクリプトの実行は黄**。`node x.js`、`bash x.sh`、`./x`、`npm test`、`make`、`task` などは中身を読まないので注意にする（一覧や空実行の `task --list`、`make -n` は緑）。`--version` だけなら緑。`python -c` / `node -e` なども同じく黄。
 - **`rm` は原則赤**（「削除」）。対象がすべて `/tmp/`・`/private/tmp/`・`/var/folders/`・`$TMPDIR/` の下の書かれたとおりのパスのときだけ黄（「一時ファイルを削除」）。glob は最後の名前で、前に 3 文字以上あるときだけ（`/tmp/qw-test.*` は黄、`/tmp/*` は赤）。変数を含むもの、`xargs rm`、`find -exec rm` は赤。
-- **別のコマンドを実行するもの**（`find -exec`、`xargs`、`ssh`、`docker exec`、`npx`、`sudo` や `timeout` などのラッパー）は、中のコマンドにも色を付ける。`xargs` は、対象が `cat` や `grep` のような読むだけのコマンドなら緑。
+- **別のコマンドを実行するもの**（`find -exec`、`xargs`、`ssh`、`docker exec`、`uv run`、`npx`、`sudo` や `timeout` などのラッパー）は、中のコマンドにも色を付ける。`uv run` や `npx` の行の色は中のコマンドで決まる（`uv run` が行う依存の同期は数えない）。`xargs` は、対象が `cat` や `grep` のような読むだけのコマンドなら緑。
 - **文字列やヒアドキュメントで渡すスクリプト**（`bash -c '...'`、`eval '...'`、`bash <<< '...'`、`bash <<EOF`、`cat <<EOF \| sh`）は中身を読んで、その場に色を付ける。ダウンロードしたものを実行する形（`curl ... \| sh`、`eval "$(curl ...)"`）は赤。
+- **`curl`** は、送らず保存もしない取得なら緑。保存と送信は黄、`-X DELETE` は赤。
+- **`lftp -e` の中身**は lftp のコマンドとして読んで色を付ける（`rm` はサーバー上の削除で赤）。
+- **データベースのクライアント**は、コマンドラインの問い合わせに削除の語があれば赤、書き込みの語があれば黄、読むだけなら緑。問い合わせが無ければ黄。
 - **実行内容を差し替えうる環境変数**（`PATH=`、`NODE_OPTIONS=`、`GIT_SSH_COMMAND=`、`PAGER=` など。`env` や `export` でも）の代入は黄。
 - `if` / `for` / `while` などの予約語は灰色で表示し、その後ろの本当のコマンド（`then rm x` の `rm`）を色分けする。
 - `T=$(mktemp -d)` のような代入だけの行はチップを出さない（中のコマンドはその場とチップに出る）。
