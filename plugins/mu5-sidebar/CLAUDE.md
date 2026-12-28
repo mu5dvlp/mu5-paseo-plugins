@@ -12,7 +12,7 @@ Paseo のサイドバービュー「mu5 Sidebar」を追加するプラグイン
 | `index.server.ts` | `project_icon.get`・`project.remove`・`pull_requests.list` / `pull_request.get` の RPC ハンドラを登録し、対応中セッション用のターンのフックを付ける |
 | `client/divided-workspaces.tsx` | ビュー本体。Pinned、プロジェクトの見出しとワークスペース行、非表示のプロジェクト一覧、設定の読み書き |
 | `client/follow-up-sessions.tsx` | ワークスペース一覧の上の「対応中」セクション `FollowUpSessions`（許可待ち・実行中・未確認・下書きありなどのセッションと「完了」ボタン）。見出しで折りたためる |
-| `client/settings-screen.tsx` | プラグイン設定画面 `SettingsScreen`（非表示ボタンのスイッチ、名前・ブランチ・PR タイトルの切り詰め/折り返し、文字の大きさ） |
+| `client/settings-screen.tsx` | プラグイン設定画面 `SettingsScreen`（非表示ボタンと PR 表示のスイッチ、サブエージェントのワークスペースの扱い、名前・ブランチ・PR タイトルの切り詰め/折り返し、文字の大きさ） |
 | `client/text-scale.ts` | 文字の大きさの倍率をかける `scaled(textScale, n)` |
 | `client/reorderable.tsx` | ドラッグで並べ替える縦リスト `Reorderable`（PanResponder 製）と、並び順の適用・保存用の `applyOrder` / `mergeOrder` |
 | `client/workspace-menu.tsx` | ワークスペースの「…」メニュー（名前変更・ピン留め・ラベル・Git サブページ（ブランチ名のコピー・PR の関連づけ）・パスのコピー・アーカイブ） |
@@ -41,7 +41,8 @@ Paseo のサイドバービュー「mu5 Sidebar」を追加するプラグイン
 ### プロジェクトとワークスペース
 
 - `useProjects({ orderBy: "displayName" })` で全プロジェクト、`useWorkspaces` でワークスペースを取る。
-- 表示するのは `!background && !archivingAt` のワークスペースだけ。ピン留めされたものは Pinned に、それ以外は所属プロジェクトの下に出る。
+- 表示するのは `!background && !archivingAt` のワークスペースだけ。ピン留めされたものは Pinned に、それ以外は所属プロジェクトの下に出る。ただし、ほかのワークスペースの子は下の「親子のワークスペース」に従う。
+- `DividedWorkspaces` は表示中の全ワークスペースを `groupBy: item => item.project.key` で 1 回取り、ワークスペース key → プロジェクト key の Map を作って `isChild` に使う（`where` は 1 件ずつしか見られないため）。
 - 表示名は `workspace.title ?? 最初のチャットのタイトル ?? workspace.name`（`useChatTitle`）。最初のチャットは、そのワークスペースの `background` でなく親の無いエージェントのうち、タイトルが空でない最も古いもの。アーカイブ済みのエージェントはクライアント状態に無いので、最初のチャットをアーカイブすると次のチャット、無ければ既定の名前に戻る。表示だけで Paseo 側の名前は変えない（`setTitle` を呼ばない）ので、既定のサイドバーではブランチ名のまま。並び順（`sortWorkspaces`）には影響しない。
 - 状態の丸は `workspace.indicator` で決まるが、`running` 以外で入力待ち・失敗・完了の色付きの点が出ない（待機中）ときに、そのワークスペースの `background` でないエージェントのどれかが `backgroundWork.count > 0` なら、青いスピナーにする（`WorkspaceRow` が `useAgents` の `where` で該当するものだけ取り、`StatusIndicator` の `backgroundWork`）。詳細テキスト（待機中）は変えない。
 - 手動の並び順が無いワークスペースは `lastPromptAt`（無ければ `createdAt`）の新しい順、同じなら名前順。
@@ -51,7 +52,7 @@ Paseo のサイドバービュー「mu5 Sidebar」を追加するプラグイン
 - `defineSettings`、`id: "layout"`、`scope: "device"`、`version: 1`。キーはホストをまたいで一意な ref の key。
   - `collapsed`: 折りたたんだプロジェクト。「対応中」セクションを折りたたむと `FOLLOW_UP_GROUP`（`"__follow-up__"`）も入る
   - `projectOrder`: プロジェクトの手動の並び順。載っていないものは後ろ
-  - `workspaceOrder`: グループ（プロジェクトの key、または `PINNED_GROUP`）ごとのワークスペースの並び順。載っていないものは前
+  - `workspaceOrder`: グループ（プロジェクトの key、`PINNED_GROUP`、または子を持つ親ワークスペースの key）ごとのワークスペースの並び順。載っていないものは前
   - `hidden`: 非表示にしたプロジェクト
 - 読み込み前は `EMPTY_PREFS`。読み込み後は `{ ...EMPTY_PREFS, ...settings.values }` にして、古い保存値に無い項目を補う。
 - 保存は楽観的更新。`settings.save(next, revision)` の間は `optimistic` を出し、revision が進むか保存に失敗したら捨てる。
@@ -62,12 +63,23 @@ Paseo のサイドバービュー「mu5 Sidebar」を追加するプラグイン
 - `defineSettings`、`id: "options"`、`scope: "device"`、`version: 3`（サーバー側の登録は不要）。`layoutPreferences` とは別の定義。
   - `showHideButton`: 見出しの非表示ボタン（目のアイコン）を出すか。既定は `false`
   - `showPullRequests`: ワークスペースの行にブランチの PR を出すか。既定は `true`（バージョンは上げず `.default` で補う）。読み込み前は `false`（クエリを早まって発行しないため）
+  - `childWorkspaces`: ほかのワークスペースのエージェントが作ったワークスペースの扱い。`"tree"`（親の下に入れ子、既定。読み込み前もこれ）、`"hide"`（出さない）、`"flat"`（通常の行と同じ）。バージョンは上げず `.default` で補う
   - `projectNameOverflow` / `workspaceNameOverflow` / `branchOverflow` / `pullRequestTitleOverflow`: それぞれ長い文字を `"truncate"`（1 行で切り詰め、既定）か `"wrap"`（折り返し）で出すか。対象は順に、プロジェクト名（見出しと非表示一覧）・ワークスペース名・その下の詳細（ブランチ名または状態の表示）・PR タイトル
   - `fontSize`: ワークスペース名の文字の大きさ（px）。`z.number().int().min(9).max(24)`、既定は `12`（`BASE_FONT_SIZE`）。ほかの文字の大きさは同じ比率で変わる（倍率 = `fontSize / BASE_FONT_SIZE`）
   - バージョン 2: v1 の単一の `textOverflow` を廃止。`migrate` が v1 の `textOverflow` の値を 4 つの新フィールドすべてに引き継ぎ、他のフィールドはそのまま残す
   - バージョン 3: `textScale`（文字列の倍率）を廃止して `fontSize` に置き換え。`migrate` は v1 を v1→v2 の変換にかけたあと v2→v3 を行う。v2→v3 は `fontSize = clamp(round(12 * Number(textScale)), 9, 24)` を入れて `textScale` を消す（`textScale` が無い・不正なら `fontSize` を入れず既定の 12 になる）
 - 編集はプラグイン設定画面（`client/settings-screen.tsx`、`addSettingsScreen`）のスイッチ・セレクト・文字の大きさの入力欄（`SettingsInput`。入力のたびに 9〜24 の整数か調べ、有効なときだけ保存し、無効ならエラーを出して保存しない）。保存失敗は画面に出す。
 - `DividedWorkspaces` が `useSettings(sidebarOptions)` で読み、`PrefsContext` の `showHideButton`、`projectNameLines` / `workspaceNameLines` / `branchLines` / `pullRequestTitleLines`（`numberOfLines` に渡す値。切り詰めは `1`、折り返しは `undefined`）として渡す。読み込み前は `false` と、すべて `1`。`textScale` は数値の倍率（`values.fontSize / BASE_FONT_SIZE`、読み込み前は `1`）を `PrefsContext` に入れる。`client/text-scale.ts` の `scaled(textScale, n)` が `Math.round(n * textScale)` を返し、ビューの `fontSize` / `lineHeight` はすべてこれを通す。`FollowUpSessions` と `PullRequestLine` は `PrefsContext` の外の部品なので `textScale` を props で受け取る。`ProjectIcon` は `textScale` の props で枠を `max(16, scaled(16))` に広げる（頭文字がはみ出さないように。画像のアイコンも同じ大きさ）。ポップオーバーのメニュー・ダイアログと設定画面は拡大しない。
+
+### 親子のワークスペース
+
+サブエージェントを専用のワークスペース（worktree など）で起動すると、プロジェクトに無関係に見える行が増える。スナップショットの `parentWorkspace`（作成元エージェントのワークスペース）を使って、親の下に入れるか隠す。
+
+- 子とみなす条件（`DividedWorkspaces` の `isChild`。`PrefsContext` で配る）: `childWorkspaces` が `"flat"` でない、自身がピン留めされていない、`parentWorkspace` があり、その親が表示中（`visible`）で同じプロジェクト。満たさないもの（親がアーカイブ済み・無い、別のプロジェクト、ピン留めした子）はどの設定でも通常の行になるので、親をアーカイブしても辿れなくならない。
+- プロジェクトの一覧は子を除く（`"tree"` と `"hide"`）。折りたたみ時の数も残った最上位の行の数。
+- `"tree"` では `WorkspaceRow` が自分の行の下に `ChildWorkspaces`（`WorkspaceList`、`group` は親の key、字下げは 1 段ごとに `CHILD_INDENT`）を出す。再帰するので孫も入る。Pinned の親の子は Pinned の中に入る。
+- 子は行のホバー領域とグリップの外だが、親と同じ `Reorderable` の項目の中にあるので、親をドラッグすると一緒に動く。
+- `"hide"` で隠した子のセッションも「対応中」には出る。
 
 ### 並べ替え
 

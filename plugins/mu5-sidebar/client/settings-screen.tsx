@@ -10,6 +10,12 @@ const OVERFLOW_OPTIONS: { label: string; value: "truncate" | "wrap" }[] = [
   { label: "折り返す", value: "wrap" },
 ];
 
+const CHILD_OPTIONS: { label: string; value: "tree" | "hide" | "flat" }[] = [
+  { label: "ツリーで表示", value: "tree" },
+  { label: "表示しない", value: "hide" },
+  { label: "通常の行と同じに並べる", value: "flat" },
+];
+
 function parseFontSize(text: string): number | null {
   const trimmed = text.trim();
   if (!/^\d+$/.test(trimmed)) return null;
@@ -41,6 +47,13 @@ export function SettingsScreen({ theme }: PluginSurfaceProps) {
             hint="ワークスペースのブランチに対応する GitHub の PR を、状態（オープン・ドラフト・マージ済み・クローズ）の色つきで出します。デーモンのマシンで gh を実行します。"
             value={values.showPullRequests}
             onValueChange={(showPullRequests) => void settings.save({ ...values, showPullRequests }, revision)}
+          />
+          <SettingsSelect
+            label="サブエージェントのワークスペース"
+            hint="別のワークスペースのエージェントが作ったワークスペースは、そのワークスペースの下に入ります。親がアーカイブされたものは、常に通常の行として表示します。"
+            value={values.childWorkspaces}
+            options={CHILD_OPTIONS}
+            onValueChange={(childWorkspaces) => void settings.save({ ...values, childWorkspaces }, revision)}
           />
           <SettingsSelect
             label="プロジェクト名"

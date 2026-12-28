@@ -11,6 +11,7 @@ The plugin adds a sidebar view named "mu5 Sidebar". Select it in Settings > Side
 - Divider line between projects.
 - Workspaces indented under their project heading.
 - Pinned workspaces listed at the top.
+- Workspaces created by an agent in another workspace (for example a subagent's worktree) are nested under that workspace. In the plugin settings, "サブエージェントのワークスペース" can instead leave them out or list them like any other row. One whose parent is archived, or in another project, or that you pinned, is always a normal row. Sessions in left-out workspaces still appear in the 対応中 section.
 - Project icon (the custom icon set in Paseo, the icon Paseo picks automatically from the repository, or the first letter of the project name).
 - Workspace status: blue spinner while running, colored dot for needs input, failed, or finished. An idle workspace whose agent still has background shells or monitors running also shows the blue spinner.
 - Drag the grip (shown on hover, or always on touch layouts) to reorder projects, and workspaces within a project or the pinned list. The order is stored on this device.

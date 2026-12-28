@@ -37,6 +37,8 @@ export const sidebarOptions = defineSettings({
     showHideButton: z.boolean().default(false),
     /** Show the GitHub pull request of each workspace's branch (needs `gh` on the daemon machine). */
     showPullRequests: z.boolean().default(true),
+    /** Workspaces an agent in another workspace created (subagent worktrees): nest under it, leave out, or list as normal rows. */
+    childWorkspaces: z.enum(["tree", "hide", "flat"]).default("tree"),
     /** Long text: cut to one line with an ellipsis ("truncate", the default) or wrap onto more lines ("wrap"). */
     projectNameOverflow: z.enum(["truncate", "wrap"]).default("truncate"),
     workspaceNameOverflow: z.enum(["truncate", "wrap"]).default("truncate"),

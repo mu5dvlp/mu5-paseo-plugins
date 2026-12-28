@@ -29,6 +29,8 @@ import { applyOrder, mergeOrder, Reorderable, type DragHandle } from "./reordera
 
 /** Indent of workspace rows relative to their project heading. */
 const WORKSPACE_INDENT = 28;
+/** Extra indent per level of workspaces nested under the workspace that created them. */
+const CHILD_INDENT = 14;
 const ROW_PADDING = 12;
 const GRIP_WIDTH = 14;
 /** Shared slot for the trash button and the collapsed workspace count; fits a 3-digit count. */
@@ -59,6 +61,9 @@ interface PrefsApi {
   pullRequestTitleLines: 1 | undefined;
   /** Multiplier for every text size in the view; wrap sizes with `scaled(textScale, n)`. */
   textScale: number;
+  childMode: "tree" | "hide" | "flat";
+  /** Whether a workspace belongs under its parent (nested or left out) instead of being a top-level row. */
+  isChild(item: PluginWorkspaceSnapshot): boolean;
   toggleCollapsed(key: string): void;
   saveProjectOrder(keys: string[]): void;
   saveWorkspaceOrder(group: string, keys: string[]): void;
@@ -147,7 +152,8 @@ function WorkspaceRow({
       where: (agent) =>
         agent.workspace.key === reference.key && !agent.background && agent.backgroundWork.count > 0,
     }).length > 0;
-  const { openMenu, workspaceNameLines, branchLines, pullRequestTitleLines, showPullRequests, textScale } = usePrefs();
+  const { openMenu, workspaceNameLines, branchLines, pullRequestTitleLines, showPullRequests, textScale, childMode } =
+    usePrefs();
   const pullRequests = useWorkspacePullRequests(workspace, showPullRequests);
   const [hovered, setHovered] = useState(false);
   const onMenu = useCallback(() => openMenu(reference), [openMenu, reference]);
@@ -194,7 +200,7 @@ function WorkspaceRow({
       : workspace.branch && workspace.branch !== title
         ? workspace.branch
         : null;
-  return (
+  const row = (
     <View onPointerEnter={() => setHovered(true)} onPointerLeave={() => setHovered(false)}>
       <Pressable
         accessibilityRole="button"
@@ -250,9 +256,26 @@ function WorkspaceRow({
       />
     </View>
   );
+  // Children sit outside the row's hover wrapper (and grip), but inside the Reorderable item so they move with it.
+  return (
+    <View>
+      {row}
+      {childMode === "tree" ? <ChildWorkspaces parent={reference} view={view} indent={indent + CHILD_INDENT} /> : null}
+    </View>
+  );
 }
 
-/** Workspaces of one group (a project, or pinned), in manual order. */
+/** Workspaces created from `parent`, each of which nests its own children in turn. */
+function ChildWorkspaces({ parent, view, indent }: { parent: WorkspaceRef; view: ViewProps; indent: number }) {
+  const { isChild } = usePrefs();
+  const children = useWorkspaces({
+    where: (item) => item.parentWorkspace?.key === parent.key && isChild(item) && visible(item),
+    orderBy: sortWorkspaces,
+  });
+  return children.length ? <WorkspaceList group={parent.key} workspaces={children} view={view} indent={indent} /> : null;
+}
+
+/** Workspaces of one group (a project, pinned, or the children of a workspace), in manual order. */
 function WorkspaceList({
   group,
   workspaces,
@@ -304,12 +327,13 @@ function ProjectSection({
   first: boolean;
   handle: DragHandle;
 }) {
-  const { prefs, showHideButton, projectNameLines, toggleCollapsed, setHidden, openRemove, textScale } = usePrefs();
+  const { prefs, showHideButton, projectNameLines, toggleCollapsed, setHidden, openRemove, textScale, isChild } =
+    usePrefs();
   const collapsed = prefs.collapsed.includes(reference.key);
   const [hovered, setHovered] = useState(false);
   const project = useProject(reference);
   const workspaces = useWorkspaces({
-    where: (item) => item.project.key === reference.key && !item.pinnedAt && visible(item),
+    where: (item) => item.project.key === reference.key && !item.pinnedAt && visible(item) && !isChild(item),
     orderBy: sortWorkspaces,
   });
   const onToggle = useCallback(() => toggleCollapsed(reference.key), [toggleCollapsed, reference.key]);
@@ -545,6 +569,22 @@ export function DividedWorkspaces(view: ViewProps) {
   const branchLines = lines(optionValues?.branchOverflow);
   const pullRequestTitleLines = lines(optionValues?.pullRequestTitleOverflow);
   const textScale = optionValues ? optionValues.fontSize / BASE_FONT_SIZE : 1;
+  const childMode = optionValues?.childWorkspaces ?? "tree";
+  // Which project each visible workspace is in; `where` sees one item, so parents are looked up here.
+  const byProject = useWorkspaces({ where: visible, groupBy: (item) => item.project.key });
+  const projectOf = useMemo(
+    () => new Map(byProject.flatMap((group) => group.items.map((item) => [item.key, group.key] as const))),
+    [byProject],
+  );
+  // A parent that is archived or in another project does not count, so its children stay reachable.
+  const isChild = useCallback(
+    (item: PluginWorkspaceSnapshot) =>
+      childMode !== "flat" &&
+      !item.pinnedAt &&
+      !!item.parentWorkspace &&
+      projectOf.get(item.parentWorkspace.key) === item.project.key,
+    [childMode, projectOf],
+  );
   const [dragging, setDragging] = useState(false);
   const [menuFor, setMenuFor] = useState<WorkspaceRef | null>(null);
   const closeMenu = useCallback(() => setMenuFor(null), []);
@@ -588,6 +628,8 @@ export function DividedWorkspaces(view: ViewProps) {
       branchLines,
       pullRequestTitleLines,
       textScale,
+      childMode,
+      isChild,
       setDragging,
       openMenu: setMenuFor,
       openRemove: setRemoveFor,
@@ -615,7 +657,7 @@ export function DividedWorkspaces(view: ViewProps) {
           workspaceOrder: { ...c.workspaceOrder, [group]: mergeOrder(keys, c.workspaceOrder[group] ?? []) },
         })),
     }),
-    [prefs, showHideButton, showPullRequests, projectNameLines, workspaceNameLines, branchLines, pullRequestTitleLines, textScale, save],
+    [prefs, showHideButton, showPullRequests, projectNameLines, workspaceNameLines, branchLines, pullRequestTitleLines, textScale, childMode, isChild, save],
   );
 
   const orderedProjects = useMemo(
