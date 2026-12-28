@@ -7,7 +7,7 @@ export const layoutPreferences = defineSettings({
   scope: "device",
   version: 1,
   schema: z.object({
-    /** Collapsed project keys. */
+    /** Collapsed project keys, workspace keys whose nested children are folded, and FOLLOW_UP_GROUP. */
     collapsed: z.array(z.string()).default([]),
     /** Manual project order. Projects not listed go last. */
     projectOrder: z.array(z.string()).default([]),

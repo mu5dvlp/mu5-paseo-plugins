@@ -132,6 +132,16 @@ function Grip({
   );
 }
 
+/** Workspaces to nest under `parent`; empty unless they are shown as a tree. */
+function useChildWorkspaces(parent: WorkspaceRef): readonly WorkspaceRef[] {
+  const { isChild, childMode } = usePrefs();
+  return useWorkspaces({
+    where: (item) =>
+      childMode === "tree" && item.parentWorkspace?.key === parent.key && isChild(item) && visible(item),
+    orderBy: sortWorkspaces,
+  });
+}
+
 function WorkspaceRow({
   reference,
   view,
@@ -152,8 +162,10 @@ function WorkspaceRow({
       where: (agent) =>
         agent.workspace.key === reference.key && !agent.background && agent.backgroundWork.count > 0,
     }).length > 0;
-  const { openMenu, workspaceNameLines, branchLines, pullRequestTitleLines, showPullRequests, textScale, childMode } =
+  const { prefs, toggleCollapsed, openMenu, workspaceNameLines, branchLines, pullRequestTitleLines, showPullRequests, textScale } =
     usePrefs();
+  const children = useChildWorkspaces(reference);
+  const childrenCollapsed = prefs.collapsed.includes(reference.key);
   const pullRequests = useWorkspacePullRequests(workspace, showPullRequests);
   const [hovered, setHovered] = useState(false);
   const onMenu = useCallback(() => openMenu(reference), [openMenu, reference]);
@@ -200,6 +212,9 @@ function WorkspaceRow({
       : workspace.branch && workspace.branch !== title
         ? workspace.branch
         : null;
+  const hasChildren = children.length > 0;
+  // Left edge of the slot just before the status dot: the chevron's, or the grip's on rows without children.
+  const slotLeft = ROW_PADDING + indent - GRIP_WIDTH - 2;
   const row = (
     <View onPointerEnter={() => setHovered(true)} onPointerLeave={() => setHovered(false)}>
       <Pressable
@@ -237,6 +252,7 @@ function WorkspaceRow({
             <Text style={{ color: view.theme.colors.statusDanger }}>-{workspace.diffStat.deletions}</Text>
           </Text>
         ) : null}
+        {hasChildren && childrenCollapsed ? <Text style={styles.detail}>{children.length}</Text> : null}
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`Actions for ${title}`}
@@ -251,28 +267,40 @@ function WorkspaceRow({
         handlers={handle.handlers}
         shown={hovered || handle.dragging || view.layout.compact}
         view={view}
-        left={Math.max(4, ROW_PADDING + indent - GRIP_WIDTH - 2)}
+        left={hasChildren ? Math.max(0, slotLeft - (GRIP_WIDTH - 2)) : Math.max(4, slotLeft)}
         label={`Reorder ${title}`}
       />
+      {hasChildren ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`${childrenCollapsed ? "Expand" : "Collapse"} workspaces under ${title}`}
+          accessibilityState={{ expanded: !childrenCollapsed }}
+          onPress={() => toggleCollapsed(reference.key)}
+          style={{
+            position: "absolute",
+            left: slotLeft,
+            top: 0,
+            bottom: 0,
+            width: GRIP_WIDTH,
+            alignItems: "center",
+            justifyContent: "center",
+            zIndex: 3,
+          }}
+        >
+          <Icon name={childrenCollapsed ? "ChevronRight" : "ChevronDown"} size={12} color={view.theme.colors.foregroundMuted} />
+        </Pressable>
+      ) : null}
     </View>
   );
   // Children sit outside the row's hover wrapper (and grip), but inside the Reorderable item so they move with it.
   return (
     <View>
       {row}
-      {childMode === "tree" ? <ChildWorkspaces parent={reference} view={view} indent={indent + CHILD_INDENT} /> : null}
+      {hasChildren && !childrenCollapsed ? (
+        <WorkspaceList group={reference.key} workspaces={children} view={view} indent={indent + CHILD_INDENT} />
+      ) : null}
     </View>
   );
-}
-
-/** Workspaces created from `parent`, each of which nests its own children in turn. */
-function ChildWorkspaces({ parent, view, indent }: { parent: WorkspaceRef; view: ViewProps; indent: number }) {
-  const { isChild } = usePrefs();
-  const children = useWorkspaces({
-    where: (item) => item.parentWorkspace?.key === parent.key && isChild(item) && visible(item),
-    orderBy: sortWorkspaces,
-  });
-  return children.length ? <WorkspaceList group={parent.key} workspaces={children} view={view} indent={indent} /> : null;
 }
 
 /** Workspaces of one group (a project, pinned, or the children of a workspace), in manual order. */

@@ -50,7 +50,7 @@ Paseo のサイドバービュー「mu5 Sidebar」を追加するプラグイン
 ### 表示設定（`layoutPreferences`）
 
 - `defineSettings`、`id: "layout"`、`scope: "device"`、`version: 1`。キーはホストをまたいで一意な ref の key。
-  - `collapsed`: 折りたたんだプロジェクト。「対応中」セクションを折りたたむと `FOLLOW_UP_GROUP`（`"__follow-up__"`）も入る
+  - `collapsed`: 折りたたんだプロジェクトと、子を畳んだ親ワークスペース。「対応中」セクションを折りたたむと `FOLLOW_UP_GROUP`（`"__follow-up__"`）も入る
   - `projectOrder`: プロジェクトの手動の並び順。載っていないものは後ろ
   - `workspaceOrder`: グループ（プロジェクトの key、`PINNED_GROUP`、または子を持つ親ワークスペースの key）ごとのワークスペースの並び順。載っていないものは前
   - `hidden`: 非表示にしたプロジェクト
@@ -77,7 +77,8 @@ Paseo のサイドバービュー「mu5 Sidebar」を追加するプラグイン
 
 - 子とみなす条件（`DividedWorkspaces` の `isChild`。`PrefsContext` で配る）: `childWorkspaces` が `"flat"` でない、自身がピン留めされていない、`parentWorkspace` があり、その親が表示中（`visible`）で同じプロジェクト。満たさないもの（親がアーカイブ済み・無い、別のプロジェクト、ピン留めした子）はどの設定でも通常の行になるので、親をアーカイブしても辿れなくならない。
 - プロジェクトの一覧は子を除く（`"tree"` と `"hide"`）。折りたたみ時の数も残った最上位の行の数。
-- `"tree"` では `WorkspaceRow` が自分の行の下に `ChildWorkspaces`（`WorkspaceList`、`group` は親の key、字下げは 1 段ごとに `CHILD_INDENT`）を出す。再帰するので孫も入る。Pinned の親の子は Pinned の中に入る。
+- `"tree"` では `WorkspaceRow` が `useChildWorkspaces` で直接の子を取り、自分の行の下に `WorkspaceList`（`group` は親の key、字下げは 1 段ごとに `CHILD_INDENT`）を出す。再帰するので孫も入る。Pinned の親の子は Pinned の中に入る。
+- 子を持つ行は、状態の丸の左（ほかの行ではグリップの位置）に開閉のシェブロンを常に出し、グリップは `GRIP_WIDTH - 2` だけ左（下限 0）にずらす。シェブロンは行の `Pressable` の兄弟なので、押してもワークスペースは開かない。状態は `prefs.collapsed`（`toggleCollapsed(親の key)`、既定は展開）。畳んでいる間は子を描画せず、直接の子の数を「…」の前に出す。
 - 子は行のホバー領域とグリップの外だが、親と同じ `Reorderable` の項目の中にあるので、親をドラッグすると一緒に動く。
 - `"hide"` で隠した子のセッションも「対応中」には出る。
 
