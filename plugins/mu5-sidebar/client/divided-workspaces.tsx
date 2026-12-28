@@ -1,7 +1,6 @@
 import { createContext, useCallback, useContext, useMemo, useState } from "react";
 import { ActivityIndicator, Platform, Pressable, ScrollView, Text, View, type GestureResponderHandlers } from "react-native";
 import {
-  useAgents,
   useProject,
   useProjects,
   useSettings,
@@ -24,6 +23,7 @@ import { useQuickWorkspace } from "./quick-workspace";
 import { StatusIndicator } from "./status-indicator";
 import { RemoveProjectDialog } from "./remove-project";
 import { openAppRoute, projectSettingsRoute } from "./web";
+import { useWaitingWorkspaces, type WorkspaceActivity } from "./workspace-activity";
 import { WorkspaceMenu } from "./workspace-menu";
 import { applyOrder, mergeOrder, Reorderable, type DragHandle } from "./reorderable";
 
@@ -62,6 +62,8 @@ interface PrefsApi {
   /** Multiplier for every text size in the view; wrap sizes with `scaled(textScale, n)`. */
   textScale: number;
   childMode: "tree" | "hide" | "flat";
+  /** Workspaces with work going on, for the status spinner. */
+  activity: WorkspaceActivity;
   /** Whether a workspace belongs under its parent (nested or left out) instead of being a top-level row. */
   isChild(item: PluginWorkspaceSnapshot): boolean;
   toggleCollapsed(key: string): void;
@@ -155,14 +157,7 @@ function WorkspaceRow({
 }) {
   const workspace = useWorkspace(reference);
   const chatTitle = useChatTitle(reference);
-  // Shells/monitors an agent left running after its turn. Only matching refs are returned, so unrelated agent changes don't re-render the row.
-  const backgroundWork =
-    useAgents({
-      hosts: [reference.hostId],
-      where: (agent) =>
-        agent.workspace.key === reference.key && !agent.background && agent.backgroundWork.count > 0,
-    }).length > 0;
-  const { prefs, toggleCollapsed, openMenu, workspaceNameLines, branchLines, pullRequestTitleLines, showPullRequests, textScale } =
+  const { prefs, toggleCollapsed, openMenu, workspaceNameLines, branchLines, pullRequestTitleLines, showPullRequests, textScale, activity } =
     usePrefs();
   const children = useChildWorkspaces(reference);
   const childrenCollapsed = prefs.collapsed.includes(reference.key);
@@ -226,7 +221,12 @@ function WorkspaceRow({
         {...contextMenu}
         style={styles.row}
       >
-        <StatusIndicator indicator={workspace.indicator} backgroundWork={backgroundWork} theme={view.theme} />
+        <StatusIndicator
+          indicator={workspace.indicator}
+          ownRunning={activity.running.has(reference.key)}
+          waiting={activity.waiting.has(reference.key)}
+          theme={view.theme}
+        />
         <View style={styles.body}>
           <Text numberOfLines={workspaceNameLines} style={styles.title}>
             {title}
@@ -613,6 +613,7 @@ export function DividedWorkspaces(view: ViewProps) {
       projectOf.get(item.parentWorkspace.key) === item.project.key,
     [childMode, projectOf],
   );
+  const activity = useWaitingWorkspaces();
   const [dragging, setDragging] = useState(false);
   const [menuFor, setMenuFor] = useState<WorkspaceRef | null>(null);
   const closeMenu = useCallback(() => setMenuFor(null), []);
@@ -657,6 +658,7 @@ export function DividedWorkspaces(view: ViewProps) {
       pullRequestTitleLines,
       textScale,
       childMode,
+      activity,
       isChild,
       setDragging,
       openMenu: setMenuFor,
@@ -685,7 +687,7 @@ export function DividedWorkspaces(view: ViewProps) {
           workspaceOrder: { ...c.workspaceOrder, [group]: mergeOrder(keys, c.workspaceOrder[group] ?? []) },
         })),
     }),
-    [prefs, showHideButton, showPullRequests, projectNameLines, workspaceNameLines, branchLines, pullRequestTitleLines, textScale, childMode, isChild, save],
+    [prefs, showHideButton, showPullRequests, projectNameLines, workspaceNameLines, branchLines, pullRequestTitleLines, textScale, childMode, activity, isChild, save],
   );
 
   const orderedProjects = useMemo(

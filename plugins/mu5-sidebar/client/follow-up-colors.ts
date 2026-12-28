@@ -24,9 +24,17 @@ function contrast(first: number, second: number): number {
   return (Math.max(first, second) + 0.05) / (Math.min(first, second) + 0.05);
 }
 
-export function followUpLabelColor(status: FollowUpStatus, background: string, baseBackground: string): string {
-  const { onLight, onDark } = statusColors[status];
+/** The variant of a light/dark colour pair that stands out more on `background`. */
+export function contrastingColor(
+  { onLight, onDark }: { onLight: string; onDark: string },
+  background: string,
+  baseBackground = background,
+): string {
   const row = luminance(background);
   const surface = Number.isNaN(row) ? luminance(baseBackground) : row;
   return contrast(surface, luminance(onDark)) > contrast(surface, luminance(onLight)) ? onDark : onLight;
+}
+
+export function followUpLabelColor(status: FollowUpStatus, background: string, baseBackground: string): string {
+  return contrastingColor(statusColors[status], background, baseBackground);
 }

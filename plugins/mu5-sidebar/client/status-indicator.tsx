@@ -2,10 +2,13 @@ import type { WorkspaceIndicator } from "@getpaseo/plugin";
 import type { PluginSidebarViewProps } from "@getpaseo/plugin/client";
 import { useEffect, useRef } from "react";
 import { Animated, Easing, Platform, View } from "react-native";
+import { contrastingColor } from "./follow-up-colors";
 
 const SIZE = 10;
+/** The theme has no blue token. */
+const WAITING_BLUE = { onLight: "#2563eb", onDark: "#60a5fa" };
 
-function Spinner({ color, label = "Running" }: { color: string; label?: string }) {
+function Spinner({ color, label }: { color: string; label: string }) {
   const spin = useRef(new Animated.Value(0)).current;
   useEffect(() => {
     const loop = Animated.loop(
@@ -36,22 +39,34 @@ function Spinner({ color, label = "Running" }: { color: string; label?: string }
   );
 }
 
-/** Workspace status: blue spinner while running (or with background work and nothing needing the user), colored dot otherwise. */
+/**
+ * Workspace status: a spinner while the workspace's own agent runs (theme accent) or while only
+ * background work or subagents do (blue), colored dot otherwise.
+ */
 export function StatusIndicator({
   indicator,
-  backgroundWork = false,
+  ownRunning,
+  waiting,
   theme,
 }: {
   indicator: WorkspaceIndicator;
-  /** An agent still has shells/monitors running after its turn. */
-  backgroundWork?: boolean;
+  /** One of the workspace's own agents is running. */
+  ownRunning: boolean;
+  /** Background work or a subagent (here or in a child workspace) is running. */
+  waiting: boolean;
   theme: PluginSidebarViewProps["theme"];
 }) {
   const c = theme.colors;
-  if (indicator === "running") {
+  const needsUser = indicator === "needs_input" || indicator === "failed";
+  // Waiting beats the "finished" dot: a parent usually has a finished turn while its children work.
+  if (indicator === "running" || (!needsUser && waiting)) {
+    const blue = waiting && !(indicator === "running" && ownRunning);
     return (
       <View style={{ width: SIZE, height: SIZE }}>
-        <Spinner color={c.accent} />
+        <Spinner
+          color={blue ? contrastingColor(WAITING_BLUE, c.surface0) : c.accent}
+          label={blue ? "Waiting for background work or subagents" : "Running"}
+        />
       </View>
     );
   }
@@ -63,14 +78,6 @@ export function StatusIndicator({
         : indicator === "attention"
           ? c.statusSuccess
           : null;
-  // Idle but background work is live: same spinner. Colored dots (user action needed) win.
-  if (!color && backgroundWork) {
-    return (
-      <View style={{ width: SIZE, height: SIZE }}>
-        <Spinner color={c.accent} label="Background work running" />
-      </View>
-    );
-  }
   return (
     <View style={{ width: SIZE, height: SIZE, alignItems: "center", justifyContent: "center" }}>
       {/* Idle: a hollow ring. `border` is too faint on dark themes, so use the muted text color. */}

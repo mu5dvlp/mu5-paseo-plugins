@@ -19,7 +19,8 @@ Paseo のサイドバービュー「mu5 Sidebar」を追加するプラグイン
 | `client/remove-project.tsx` | プロジェクト削除の確認ダイアログ `RemoveProjectDialog`（`project.remove` RPC を呼ぶ） |
 | `client/project-icon.tsx` | プロジェクトアイコン。RPC で取得し、無ければ頭文字を出す |
 | `client/pull-request.tsx` | フック `useWorkspacePullRequests`（`pull_requests.list` を react-query で取り、ブランチに合う PR と手動で関連づけた PR を返す）と `usePullRequestSuggestions`（関連づけの候補）、`useBranchPullRequest`（メニュー用にブランチに合う PR を返す。スイッチは無視）、メタデータの読み書きヘルパー（`readLinkedPullRequests` / `readBranchPullRequestEnabled` / `parsePullRequestInput`）、PR の行 `PullRequestLine` |
-| `client/status-indicator.tsx` | ワークスペースの状態表示（実行中のスピナー、入力待ち・失敗・完了の色付きの点、待機中は `foregroundMuted` の中抜きの丸。待機中でもバックグラウンド作業があれば青いスピナー） |
+| `client/status-indicator.tsx` | ワークスペースの状態表示（実行中のスピナー、入力待ち・失敗・完了の色付きの点、待機中は `foregroundMuted` の中抜きの丸。スピナーは自身のエージェントの実行中がテーマの `accent`、バックグラウンド作業・サブエージェントの待ちだけなら青） |
+| `client/workspace-activity.ts` | フック `useWaitingWorkspaces`（実行中・待ちのワークスペース key の集合）と、その判定をする純粋関数 `computeWorkspaceActivity` |
 | `client/quick-workspace.ts` | フック `useQuickWorkspace`。見出しの `+` で、ワークスペースとエージェント・ターミナルを作って開く |
 | `client/chat-title.ts` | フック `useChatTitle`。名前が未設定のワークスペースに出す、最初のチャットのタイトル |
 | `client/errors.ts` | エラー文言の整形 `errorMessage` |
@@ -44,7 +45,11 @@ Paseo のサイドバービュー「mu5 Sidebar」を追加するプラグイン
 - 表示するのは `!background && !archivingAt` のワークスペースだけ。ピン留めされたものは Pinned に、それ以外は所属プロジェクトの下に出る。ただし、ほかのワークスペースの子は下の「親子のワークスペース」に従う。
 - `DividedWorkspaces` は表示中の全ワークスペースを `groupBy: item => item.project.key` で 1 回取り、ワークスペース key → プロジェクト key の Map を作って `isChild` に使う（`where` は 1 件ずつしか見られないため）。
 - 表示名は `workspace.title ?? 最初のチャットのタイトル ?? workspace.name`（`useChatTitle`）。最初のチャットは、そのワークスペースの `background` でなく親の無いエージェントのうち、タイトルが空でない最も古いもの。アーカイブ済みのエージェントはクライアント状態に無いので、最初のチャットをアーカイブすると次のチャット、無ければ既定の名前に戻る。表示だけで Paseo 側の名前は変えない（`setTitle` を呼ばない）ので、既定のサイドバーではブランチ名のまま。並び順（`sortWorkspaces`）には影響しない。
-- 状態の丸は `workspace.indicator` で決まるが、`running` 以外で入力待ち・失敗・完了の色付きの点が出ない（待機中）ときに、そのワークスペースの `background` でないエージェントのどれかが `backgroundWork.count > 0` なら、青いスピナーにする（`WorkspaceRow` が `useAgents` の `where` で該当するものだけ取り、`StatusIndicator` の `backgroundWork`）。詳細テキスト（待機中）は変えない。
+- 状態の丸は `workspace.indicator` と、`useWaitingWorkspaces` が返す 2 つの集合で決まる。`DividedWorkspaces` で 1 回だけ呼び、`PrefsContext` の `activity` で各行に配る。
+  - `running`: `background` でないエージェントが実行中（`running` / `initializing`）のワークスペース。ただし親エージェントが同じワークスペースにいるサブエージェントは `waiting` に入れる。
+  - `waiting`: 上のサブエージェントのあるワークスペース、`backgroundWork.count > 0` のエージェントがいるワークスペース、そうした実行中・作業ありのエージェントの祖先エージェントがいるワークスペース、さらにそれらの祖先ワークスペース（`parentWorkspace`）。親子の表示設定（ツリー・非表示・通常の行）、プロジェクト、ピン留めには左右されない。循環は訪問済みの記録で打ち切る。
+  - 表示の優先順位: 入力待ち・失敗の点 → `indicator === "running"` ならスピナー（`waiting` かつ `running` に無ければ青、それ以外はテーマの `accent`）→ `waiting` なら青のスピナー（完了の緑の点より優先。子が作業中の親はたいてい自分のターンを終えているため）→ 完了の点 → 待機中の中抜きの丸。
+  - 青はテーマに対応するトークンが無いので固定の 2 色（明るい背景 `#2563eb`、暗い背景 `#60a5fa`）を `surface0` とのコントラストで選ぶ（`follow-up-colors.ts` の `contrastingColor`）。詳細テキスト（待機中）は変えない。
 - 手動の並び順が無いワークスペースは `lastPromptAt`（無ければ `createdAt`）の新しい順、同じなら名前順。
 
 ### 表示設定（`layoutPreferences`）
