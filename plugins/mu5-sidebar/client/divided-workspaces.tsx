@@ -18,6 +18,7 @@ import { useChatTitle } from "./chat-title";
 import { FollowUpSessions } from "./follow-up-sessions";
 import { PullRequestLine, useWorkspacePullRequests } from "./pull-request";
 import { ProjectIcon } from "./project-icon";
+import { ProjectMenu } from "./project-menu";
 import { scaled } from "./text-scale";
 import { useQuickWorkspace } from "./quick-workspace";
 import { StatusIndicator } from "./status-indicator";
@@ -72,6 +73,7 @@ interface PrefsApi {
   setHidden(key: string, hidden: boolean): void;
   setDragging(dragging: boolean): void;
   openMenu(reference: WorkspaceRef): void;
+  openProjectMenu(reference: ProjectRef): void;
   openRemove(reference: ProjectRef): void;
   forgetProject(key: string): void;
 }
@@ -344,6 +346,11 @@ function Divider({ view }: { view: ViewProps }) {
   );
 }
 
+function openProjectSettings(view: ViewProps, reference: ProjectRef): void {
+  void openAppRoute(projectSettingsRoute(reference.hostId, reference.id));
+  view.dismiss();
+}
+
 function ProjectSection({
   reference,
   view,
@@ -355,8 +362,17 @@ function ProjectSection({
   first: boolean;
   handle: DragHandle;
 }) {
-  const { prefs, showHideButton, projectNameLines, toggleCollapsed, setHidden, openRemove, textScale, isChild } =
-    usePrefs();
+  const {
+    prefs,
+    showHideButton,
+    projectNameLines,
+    toggleCollapsed,
+    setHidden,
+    openProjectMenu,
+    openRemove,
+    textScale,
+    isChild,
+  } = usePrefs();
   const collapsed = prefs.collapsed.includes(reference.key);
   const [hovered, setHovered] = useState(false);
   const project = useProject(reference);
@@ -380,13 +396,24 @@ function ProjectSection({
         : {}) as object,
     [onNewScreen],
   );
+  const onProjectMenu = useCallback(() => openProjectMenu(reference), [openProjectMenu, reference]);
+  // Right-click on the name opens the project menu (long press elsewhere). The + keeps its own.
+  const projectContextMenu = useMemo(
+    () =>
+      (Platform.OS === "web"
+        ? {
+            onContextMenu: (event: { preventDefault(): void }) => {
+              event.preventDefault();
+              onProjectMenu();
+            },
+          }
+        : {}) as object,
+    [onProjectMenu],
+  );
   const onRemove = useCallback(() => openRemove(reference), [openRemove, reference]);
   const actionsShown = hovered || view.layout.compact;
   const onHide = useCallback(() => setHidden(reference.key, true), [setHidden, reference.key]);
-  const onSettings = useCallback(() => {
-    void openAppRoute(projectSettingsRoute(reference.hostId, reference.id));
-    view.dismiss();
-  }, [reference, view]);
+  const onSettings = useCallback(() => openProjectSettings(view, reference), [view, reference]);
   const styles = useMemo(
     () => ({
       heading: {
@@ -425,6 +452,8 @@ function ProjectSection({
           accessibilityRole="button"
           accessibilityLabel={`${collapsed ? "Expand" : "Collapse"} ${project.displayName}`}
           onPress={onToggle}
+          onLongPress={onProjectMenu}
+          {...projectContextMenu}
           style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 6, minHeight: 28 }}
         >
           <Icon name={collapsed ? "ChevronRight" : "ChevronDown"} size={CHEVRON_SIZE} color={view.theme.colors.foregroundMuted} />
@@ -617,6 +646,8 @@ export function DividedWorkspaces(view: ViewProps) {
   const [dragging, setDragging] = useState(false);
   const [menuFor, setMenuFor] = useState<WorkspaceRef | null>(null);
   const closeMenu = useCallback(() => setMenuFor(null), []);
+  const [projectMenuFor, setProjectMenuFor] = useState<ProjectRef | null>(null);
+  const closeProjectMenu = useCallback(() => setProjectMenuFor(null), []);
   const [removeFor, setRemoveFor] = useState<ProjectRef | null>(null);
   const closeRemove = useCallback(() => setRemoveFor(null), []);
 
@@ -662,6 +693,7 @@ export function DividedWorkspaces(view: ViewProps) {
       isChild,
       setDragging,
       openMenu: setMenuFor,
+      openProjectMenu: setProjectMenuFor,
       openRemove: setRemoveFor,
       toggleCollapsed: (key) =>
         save((c) => ({
@@ -757,6 +789,13 @@ export function DividedWorkspaces(view: ViewProps) {
         {settings.saveError ? <Text style={heading}>{settings.saveError}</Text> : null}
       </ScrollView>
       <WorkspaceMenu reference={menuFor} theme={view.theme} onClose={closeMenu} />
+      <ProjectMenu
+        reference={projectMenuFor}
+        theme={view.theme}
+        onClose={closeProjectMenu}
+        onSettings={(reference) => openProjectSettings(view, reference)}
+        onRemove={api.openRemove}
+      />
       <RemoveProjectDialog
         reference={removeFor}
         theme={view.theme}

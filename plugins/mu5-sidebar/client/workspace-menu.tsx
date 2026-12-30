@@ -26,7 +26,7 @@ import {
 type Theme = PluginSidebarViewProps["theme"];
 type Page = "main" | "rename" | "labels" | "pullRequests" | "git" | "archive";
 
-function MenuItem({
+export function MenuItem({
   icon,
   title,
   theme,

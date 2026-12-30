@@ -9,7 +9,7 @@ Paseo のサイドバービュー「mu5 Sidebar」を追加するプラグイン
 | ファイル | 役割 |
 | --- | --- |
 | `index.client.tsx` | `client.addSidebarView` で `divided-workspaces`、`client.addSettingsScreen` で設定画面を登録する |
-| `index.server.ts` | `project_icon.get`・`project.remove`・`pull_requests.list` / `pull_request.get` の RPC ハンドラを登録し、対応中セッション用のターンのフックを付ける |
+| `index.server.ts` | `project_icon.get`・`project.remove`・`project.reveal`・`pull_requests.list` / `pull_request.get` の RPC ハンドラを登録し、対応中セッション用のターンのフックを付ける |
 | `client/divided-workspaces.tsx` | ビュー本体。Pinned、プロジェクトの見出しとワークスペース行、非表示のプロジェクト一覧、設定の読み書き |
 | `client/follow-up-sessions.tsx` | ワークスペース一覧の上の「対応中」セクション `FollowUpSessions`（許可待ち・実行中・未確認・下書きありなどのセッションと「完了」ボタン）。見出しで折りたためる |
 | `client/settings-screen.tsx` | プラグイン設定画面 `SettingsScreen`（非表示ボタンと PR 表示のスイッチ、サブエージェントのワークスペースの扱い、名前・ブランチ・PR タイトルの切り詰め/折り返し、文字の大きさ） |
@@ -17,6 +17,7 @@ Paseo のサイドバービュー「mu5 Sidebar」を追加するプラグイン
 | `client/reorderable.tsx` | ドラッグで並べ替える縦リスト `Reorderable`（PanResponder 製）と、並び順の適用・保存用の `applyOrder` / `mergeOrder` |
 | `client/workspace-menu.tsx` | ワークスペースの「…」メニュー（名前変更・ピン留め・ラベル・Git サブページ（ブランチ名のコピー・PR の関連づけ）・パスのコピー・アーカイブ） |
 | `client/remove-project.tsx` | プロジェクト削除の確認ダイアログ `RemoveProjectDialog`（`project.remove` RPC を呼ぶ） |
+| `client/project-menu.tsx` | プロジェクトの見出しの右クリック／長押しで出るメニュー `ProjectMenu`（Finder で表示・プロジェクト設定・削除） |
 | `client/project-icon.tsx` | プロジェクトアイコン。RPC で取得し、無ければ頭文字を出す |
 | `client/pull-request.tsx` | フック `useWorkspacePullRequests`（`pull_requests.list` を react-query で取り、ブランチに合う PR と手動で関連づけた PR を返す）と `usePullRequestSuggestions`（関連づけの候補）、`useBranchPullRequest`（メニュー用にブランチに合う PR を返す。スイッチは無視）、メタデータの読み書きヘルパー（`readLinkedPullRequests` / `readBranchPullRequestEnabled` / `parsePullRequestInput`）、PR の行 `PullRequestLine` |
 | `client/status-indicator.tsx` | ワークスペースの状態表示（実行中のスピナー、入力待ち・失敗・完了の色付きの点、待機中は `foregroundMuted` の中抜きの丸。スピナーは自身のエージェントの実行中がテーマの `accent`、バックグラウンド作業・サブエージェントの待ちだけなら青） |
@@ -29,7 +30,9 @@ Paseo のサイドバービュー「mu5 Sidebar」を追加するプラグイン
 | `server/auto-icon.ts` | リポジトリ内のアイコン（`favicon.*`・`icon.png`・`logo.*` など）を Paseo と同じ規則で探す |
 | `server/pull-requests.ts` | `pull_requests.list`（`gh pr list`）と `pull_request.get`（`gh pr view <番号>`）のハンドラ。プロジェクトのルートで実行し、同じ `toItem` で項目に変換する |
 | `server/project-remove.ts` | 同梱の paseo CLI を `execFile` で実行して、プロジェクトを削除する |
+| `server/project-reveal.ts` | `project.reveal` のハンドラ。プロジェクトのルートを `open -R` で Finder に表示する |
 | `server/follow-up.ts` | `agent.turn.before` / `agent.turn.after` のフックで、ターンの ID と返信待ちかをエージェントのメタデータに書く |
+| `shared/project-reveal.ts` | `project.reveal` の RPC 定義 |
 | `shared/follow-up.ts` | 対応中の判定 `followUpStatus` とメタデータのキー |
 | `shared/preferences.ts` | 端末ごとの表示設定 `layoutPreferences` |
 | `shared/options.ts` | 端末ごとの機能スイッチ `sidebarOptions` |
@@ -61,7 +64,7 @@ Paseo のサイドバービュー「mu5 Sidebar」を追加するプラグイン
   - `hidden`: 非表示にしたプロジェクト
 - 読み込み前は `EMPTY_PREFS`。読み込み後は `{ ...EMPTY_PREFS, ...settings.values }` にして、古い保存値に無い項目を補う。
 - 保存は楽観的更新。`settings.save(next, revision)` の間は `optimistic` を出し、revision が進むか保存に失敗したら捨てる。
-- 子コンポーネントは `PrefsContext` から `prefs` と操作（`toggleCollapsed` / `saveProjectOrder` / `saveWorkspaceOrder` / `setHidden` / `openMenu` / `openRemove` / `forgetProject` / `setDragging`）を受け取る。
+- 子コンポーネントは `PrefsContext` から `prefs` と操作（`toggleCollapsed` / `saveProjectOrder` / `saveWorkspaceOrder` / `setHidden` / `openMenu` / `openProjectMenu` / `openRemove` / `forgetProject` / `setDragging`）を受け取る。
 
 ### 機能スイッチ（`sidebarOptions`）
 
@@ -99,6 +102,16 @@ Paseo のサイドバービュー「mu5 Sidebar」を追加するプラグイン
 - 一覧の一番下の「非表示のプロジェクト (N)」（既定で閉じている。ボタンの設定に関係なく、非表示のプロジェクトがあれば出る）から `hidden` を外して戻す。
 - 非表示は Paseo からプロジェクトを消さない。プラグイン SDK にプロジェクトを削除・アーカイブする API が無いため（`docs/adr/0002-sidebar-hide-projects.md`）。削除は別の操作（下の「プロジェクトの削除」）。
 - 非表示のプロジェクトでも、ピン留めしたワークスペースは Pinned に残る。
+
+### プロジェクトのメニュー
+
+見出しの左側（開閉のシェブロン・アイコン・名前）を右クリック（web / デスクトップ）／長押しすると `ProjectMenu` が開く。`+` の右クリック／長押しは別で、New workspace 画面を開く。`DividedWorkspaces` がメニューを 1 つ持ち、`PrefsContext` の `openProjectMenu(reference)` で開く。
+
+- 「Finder で表示」: `project.reveal` RPC を `useMutation` で呼ぶ。成功したら閉じ、失敗は toast（メニューは開いたまま）。
+- 「プロジェクト設定」: 歯車と同じ `openProjectSettings`。
+- 「削除…」: メニューを閉じて、下の「プロジェクトの削除」の確認ダイアログを開く。
+
+サーバー（`server/project-reveal.ts`）は `paseo.projects.list()` から `projectId` のルートを引き（クライアントからパスは受け取らない）、`/usr/bin/open -R <ルート>` を `execFile`（引数配列、10 秒、シェルなし）で実行する。このホストに無いプロジェクト、絶対パスでないルート、存在しないルート（外付け SSD を外したときなど）、macOS 以外、コマンドの失敗は、投げずに `{ revealed: false, error }`（日本語）で返す。
 
 ### プロジェクトの削除
 
@@ -160,6 +173,7 @@ Paseo のサイドバービュー「mu5 Sidebar」を追加するプラグイン
 - `+` は使わなくてもエージェントを 1 つ作り、権限モードなども直近のエージェントから引き継ぐ（`docs/adr/0004-quick-workspace-idle-agent.md`）。
 - プロジェクトの削除は同梱の paseo CLI（`PASEO_CLI`）の `project ls` / `project delete` に依存する。CLI の引数や出力が変わると削除できなくなる（エラーを toast で出す）。`useRpc` は送り先のホストを選べず、RPC はアプリが選んだホストに届くので、別ホストのプロジェクトは削除できない（サーバーが自分のデーモンに無い ID を拒否する）。
 - PR 表示はデーモンのマシンに `gh` があり、リポジトリを見られるアカウントでログイン済みであることが前提。GitHub のみ。RPC はアプリが選んだホストに届く。
+- 「Finder で表示」はデーモンのマシンで Finder を開くので、別のマシンから操作しているときは手元には出ない。macOS のみ。RPC はアプリが選んだホストに届くので、そのホストのプロジェクトにしか使えない。
 - 設定は端末ごとなので、別の端末では折りたたみ・並び順・非表示が引き継がれない。
 
 ## 5. 変更時の注意
