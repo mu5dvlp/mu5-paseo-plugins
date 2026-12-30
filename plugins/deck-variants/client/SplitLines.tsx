@@ -54,6 +54,27 @@ function LineNumber({ theme, n }: { theme: Theme; n: number | undefined }) {
 
 const SIGN = { add: "+", del: "−" } as const;
 
+/** 行番号と +/− の列。本文との境目がわかるように背景を変える。変更行は本文と同じ色を重ねて濃くする。 */
+function Gutter({ theme, tone, numbers }: { theme: Theme; tone: Tone; numbers: (number | undefined)[] }) {
+  return (
+    <View
+      style={{
+        flexDirection: "row",
+        marginRight: 6,
+        backgroundColor: tone ? "transparent" : theme.colors.surface1,
+        borderRightWidth: 1,
+        borderColor: theme.colors.border,
+      }}
+    >
+      <Tint theme={theme} tone={tone} />
+      {numbers.map((n, i) => (
+        <LineNumber key={i} theme={theme} n={n} />
+      ))}
+      <Text style={[...textStyle(theme, !tone), { width: 14 }]}>{tone ? SIGN[tone] : " "}</Text>
+    </View>
+  );
+}
+
 // コピーボタンがある行は、ボタンが収まる高さと、本文が下に潜らない右の余白を取る。
 // 余白をセル側に付けると左右の幅の比が変わり、中央の境界がずれるので、本文に付ける
 const COPY_ROW_HEIGHT = 24;
@@ -133,8 +154,7 @@ export const SplitLine = memo(function SplitLine({
         <Tint theme={theme} tone={tone} />
         {line ? (
           <>
-            <LineNumber theme={theme} n={line.n} />
-            <Text style={[...textStyle(theme, !tone), { width: 14 }]}>{tone ? SIGN[tone] : " "}</Text>
+            <Gutter theme={theme} tone={tone} numbers={[line.n]} />
             {/* 同じ行の本文は右側だけが持っている */}
             <Body theme={theme} muted={!changed} text={line.text ?? row.right!.text!} segments={line.segments} copyable={copy !== undefined} />
           </>
@@ -163,9 +183,7 @@ export const UnifiedRow = memo(function UnifiedRow({ theme, line, copy }: { them
       }}
     >
       <Tint theme={theme} tone={tone} />
-      <LineNumber theme={theme} n={line.old} />
-      <LineNumber theme={theme} n={line.new} />
-      <Text style={[...textStyle(theme, !tone), { width: 14 }]}>{tone ? SIGN[tone] : " "}</Text>
+      <Gutter theme={theme} tone={tone} numbers={[line.old, line.new]} />
       <Body theme={theme} muted={!tone} text={line.text} segments={line.segments} copyable={copy !== undefined} />
       {copy === undefined ? null : <CopyButton theme={theme} side={line.sign === "del" ? "left" : "right"} text={copy} />}
     </View>
