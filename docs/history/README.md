@@ -26,6 +26,8 @@
 
 ## 一覧
 
+- [2026-12-30 marp-viewer で画像のパスを使うテーマが崩れ、タブ名が既定に戻る](2026-12-30-marp-viewer-asset-selectors-and-tab-titles.md)
+- [2026-12-30 npm の依存を持つプラグインは、依存の型定義まで Paseo のコンパイラに解決される](2026-12-30-marp-viewer-npm-dependency-types.md)
 - [2026-12-24 permission-preview が、一部の書き方で中のコマンドを見落として「読み取り」と表示していた](2026-12-24-permission-preview-hidden-commands.md)
 - [2026-12-23 permission-preview の内訳カードが、解決済みの許可要求を表示し続けた](2026-12-23-permission-preview-stale-pending-permissions.md)
 - [2026-12-22 git-graph のリモート操作で、想定と違った git の仕様](2026-12-22-git-graph-remote-commands-pitfalls.md)

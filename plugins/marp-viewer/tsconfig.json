@@ -1,0 +1,123 @@
+{
+  "compilerOptions": {
+    "target": "ES2020",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "lib": [
+      "ES2023"
+    ],
+    "types": [
+      "react",
+      "node"
+    ],
+    "jsx": "react-jsx",
+    "strict": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "esModuleInterop": true,
+    "allowSyntheticDefaultImports": true,
+    "allowImportingTsExtensions": true,
+    "paths": {
+      "@marp-team/marp-core": [
+        "./server/shims/deps.d.ts"
+      ],
+      "@marp-team/marp-core/*": [
+        "./server/shims/deps.d.ts"
+      ],
+      "@marp-team/marpit": [
+        "./server/shims/deps.d.ts"
+      ],
+      "@marp-team/marpit/*": [
+        "./server/shims/deps.d.ts"
+      ],
+      "@marp-team/marpit-svg-polyfill": [
+        "./server/shims/deps.d.ts"
+      ],
+      "@marp-team/marpit-svg-polyfill/*": [
+        "./server/shims/deps.d.ts"
+      ],
+      "@csstools/postcss-is-pseudo-class": [
+        "./server/shims/deps.d.ts"
+      ],
+      "@csstools/postcss-is-pseudo-class/*": [
+        "./server/shims/deps.d.ts"
+      ],
+      "cssesc": [
+        "./server/shims/deps.d.ts"
+      ],
+      "cssesc/*": [
+        "./server/shims/deps.d.ts"
+      ],
+      "highlight.js": [
+        "./server/shims/deps.d.ts"
+      ],
+      "highlight.js/*": [
+        "./server/shims/deps.d.ts"
+      ],
+      "js-yaml": [
+        "./server/shims/deps.d.ts"
+      ],
+      "js-yaml/*": [
+        "./server/shims/deps.d.ts"
+      ],
+      "katex": [
+        "./server/shims/deps.d.ts"
+      ],
+      "katex/*": [
+        "./server/shims/deps.d.ts"
+      ],
+      "lodash.kebabcase": [
+        "./server/shims/deps.d.ts"
+      ],
+      "lodash.kebabcase/*": [
+        "./server/shims/deps.d.ts"
+      ],
+      "markdown-it": [
+        "./server/shims/deps.d.ts"
+      ],
+      "markdown-it/*": [
+        "./server/shims/deps.d.ts"
+      ],
+      "markdown-it-front-matter": [
+        "./server/shims/deps.d.ts"
+      ],
+      "markdown-it-front-matter/*": [
+        "./server/shims/deps.d.ts"
+      ],
+      "mathjax-full": [
+        "./server/shims/deps.d.ts"
+      ],
+      "mathjax-full/*": [
+        "./server/shims/deps.d.ts"
+      ],
+      "postcss": [
+        "./server/shims/deps.d.ts"
+      ],
+      "postcss/*": [
+        "./server/shims/deps.d.ts"
+      ],
+      "postcss-nesting": [
+        "./server/shims/deps.d.ts"
+      ],
+      "postcss-nesting/*": [
+        "./server/shims/deps.d.ts"
+      ],
+      "postcss-selector-parser": [
+        "./server/shims/deps.d.ts"
+      ],
+      "postcss-selector-parser/*": [
+        "./server/shims/deps.d.ts"
+      ],
+      "xss": [
+        "./server/shims/deps.d.ts"
+      ],
+      "xss/*": [
+        "./server/shims/deps.d.ts"
+      ]
+    }
+  },
+  "include": [
+    "**/*.ts",
+    "**/*.tsx"
+  ]
+}

@@ -11,9 +11,11 @@ mu5dvlp の [Paseo](https://paseo.sh) プラグイン集。各プラグインは
 | `plugins/activity-monitor` | `activity-monitor` | Paseo を閉じても大丈夫かを 1 画面で確認（実行中のエージェント・操作待ち・スクリプト・スケジュールを集約） | `plugins/activity-monitor/CLAUDE.md` |
 | `plugins/browser-profiles` | `browser-profiles` | Chrome プロファイルをワークスペースに紐づけ、Claude in Chrome で正しいブラウザを操作させる | `plugins/browser-profiles/CLAUDE.md` |
 | `plugins/dependabot-dashboard` | `dependabot-dashboard` | 閲覧できる全リポジトリの Dependabot アラートを 1 画面に集約 | `plugins/dependabot-dashboard/CLAUDE.md` |
+| `plugins/deck-variants` | `deck-variants` | 本家デッキに追従する別バージョン（バリアント）を本家ごとに一覧し、md のソースを左右に並べて差分表示 | `plugins/deck-variants/CLAUDE.md` |
 | `plugins/docker-dashboard` | `docker-dashboard` | Docker Compose のプロジェクトとコンテナを一覧し、起動・停止・再起動・ログ表示 | `plugins/docker-dashboard/CLAUDE.md` |
 | `plugins/gh-auth-selector` | `paseo-gh-auth-selector` | サイドバーから `gh` のアカウントを切り替え | `plugins/gh-auth-selector/CLAUDE.md` |
 | `plugins/git-graph` | `paseo-git-graph` | ワークスペースの Git コミットグラフをパネル表示し、右クリックメニューからタグ・ブランチの操作と cherry-pick、コミットの検索、リモートの管理ができる | `plugins/git-graph/CLAUDE.md` |
+| `plugins/marp-viewer` | `marp-viewer` | Marp のデッキをパネルでプレビュー（保存すると自動更新、テーマ・画像・動画・音声に対応） | `plugins/marp-viewer/CLAUDE.md` |
 | `plugins/mu5-sidebar` | `mu5-sidebar` | プロジェクト区切り・アイコン・並べ替え・非表示・ワークスペース操作付きのサイドバービュー | `plugins/mu5-sidebar/CLAUDE.md` |
 | `plugins/permission-preview` | `permission-preview` | シェルコマンドの許可要求の上に、コマンドを 1 行ずつに分けた内訳カードを出す（リスクを色分け） | `plugins/permission-preview/CLAUDE.md` |
 
@@ -37,7 +39,7 @@ mu5dvlp の [Paseo](https://paseo.sh) プラグイン集。各プラグインは
 - 言語は TypeScript。SDK は `@getpaseo/plugin`（バージョンは各 `package.json` で固定）。
 - パッケージ管理は npm（プラグインごとに `package-lock.json`）。テンプレートの bun / vitest / oxlint を採らない理由は `docs/adr/0001-plugin-toolchain.md`。
 - UI は React Native（react-native-web で Web / デスクトップにも出る）。DOM API に直接依存しない。
-- import してよいのは `@getpaseo/plugin`（とその `/client` `/client/ui` `/server`）、`react`、`react-native`、`@tanstack/react-query`、`zod` だけ。`@getpaseo/client` など SDK が内部で使うパッケージは、`import type` でも直接 import しない。GitHub からのインストールは `node_modules` 無しでビルドされるため解決できず、インストールに失敗する（ローカルの `npm install` 済みフォルダでは通ってしまうので気づきにくい）。必要な型は `ReturnType` / `Parameters` で SDK の公開 API から導く。
+- import してよいのは `@getpaseo/plugin`（とその `/client` `/client/ui` `/server`）、`react`、`react-native`、`@tanstack/react-query`、`zod` だけ。`@getpaseo/client` など SDK が内部で使うパッケージは、`import type` でも直接 import しない。GitHub からのインストールは `node_modules` 無しでビルドされるため解決できず、インストールに失敗する（ローカルの `npm install` 済みフォルダでは通ってしまうので気づきにくい）。必要な型は `ReturnType` / `Parameters` で SDK の公開 API から導く。例外は、サーバー側で外部ライブラリが欠かせず、`paseo-plugin.json` の `build` で `npm ci --omit=dev` を行うプラグイン（`marp-viewer`。`docs/adr/0014-marp-viewer-and-deck-variants.md`）。
 - 変更後は対象プラグインのフォルダで `npm run typecheck` を通す。 RPC 名などの実行時の検証は型チェックでは見つからない（RPC 名は `/^[a-z][a-z0-9._-]*$/`。`docs/history/2026-12-14-git-graph-branch-commands-pitfalls.md`）。
 - 動作確認は `paseo plugin install "$PWD"`（初回）/ `paseo plugin reload <plugin-id>`（2 回目以降）。
 - 普段使いのインストールは GitHub から（README の手順）。リポジトリは外付け SSD にあり、ローカルパスでインストールすると SSD を外したときに「Plugin manifest is missing」で読み込めなくなる。push 前の変更を試すときだけローカルパスに切り替える。試し終わったらすぐ GitHub からのインストールに戻す。新しいコミットの取り込みは `paseo plugin update <plugin-id> --yes`（`reload` では取り込めない）。

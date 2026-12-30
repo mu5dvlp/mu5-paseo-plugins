@@ -41,3 +41,4 @@
 | [0011](0011-activity-monitor-schedules-via-cli.md) | activity-monitor は予定のスケジュールを paseo CLI から読む | 採用 |
 | [0012](0012-sidebar-pull-requests-via-gh.md) | mu5-sidebar はワークスペースの PR を、プロジェクト単位の `gh pr list` で取りブランチ名で対応づける | 採用 |
 | [0013](0013-git-graph-remote-management.md) | git-graph でリモートの一覧・追加・削除・名前変更・URL 変更・fetch を行えるようにする | 採用 |
+| [0014](0014-marp-viewer-and-deck-variants.md) | Marp のビューワーと、バリアントの差分表示を別々のプラグインにする | 採用 |

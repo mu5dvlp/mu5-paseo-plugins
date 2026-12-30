@@ -1,0 +1,9 @@
+{
+  "id": "marp-viewer",
+  "name": "Marp Viewer",
+  "media": [],
+  "requirements": {
+    "paseo": ">=0.22.4"
+  },
+  "build": [["npm", "ci", "--omit=dev"]]
+}

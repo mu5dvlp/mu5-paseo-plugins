@@ -1,0 +1,8 @@
+{
+  "id": "deck-variants",
+  "name": "Deck Variants",
+  "media": [],
+  "requirements": {
+    "paseo": ">=0.22.4"
+  }
+}
